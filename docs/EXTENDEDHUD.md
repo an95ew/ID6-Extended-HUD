@@ -2,7 +2,7 @@
 
 ExtendedHUD renders an M-style sequential rev bar (**Sport Bar**) and **speed-camera warnings** on the factory windscreen HUD of BMW NBT Evo (iDrive 6) vehicles equipped with a 6WB instrument cluster. It appears under **My Vehicle → ExtendedHUD**.
 
-- **Release:** 0.0.1 (2026-11-20)
+- **Release:** 0.0.2 (2026-11-21)
 - **Installation guide:** [../INSTALL.md](../INSTALL.md)
 - **Navigation note:** CarPlay turn-by-turn HUD navigation is under development on the `feature/nav` branch and is not included in this build.
 

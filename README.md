@@ -4,7 +4,7 @@ Standalone BMW NBT Evo (iDrive 6) plugin and native QNX HUD worker that draws an
 **speed-camera warning** on the factory windscreen HUD of 6WB cars. It appears as **My Vehicle → ExtendedHUD**.
 
 Tested on an F34 340i (B58), NBT Evo firmware `NBTevo_X20511I`, split-node unit (`hu-jacinto` SSH / `hu-omap` HMI).
-Release **0.0.1** (2026-11-20): [release notes](RELEASE-NOTES.md).
+Release **0.0.2** (2026-11-21): [release notes](RELEASE-NOTES.md).
 
 **Install it on your car:** [INSTALL.md](INSTALL.md), or let your AI agent do it with you: [docs/AGENT-INSTALL-PROMPT.md](docs/AGENT-INSTALL-PROMPT.md).
 

@@ -9,8 +9,8 @@
 #include <stddef.h>
 
 /* The release (App information page). Bump both for every release; the camera list has its own date (cameras.txt). */
-#define HUD_APP_VERSION "0.0.1"
-#define HUD_APP_RELEASED "2026-11-20"
+#define HUD_APP_VERSION "0.0.2"
+#define HUD_APP_RELEASED "2026-11-21"
 
 #define HUD_APP_DIR "/var/opt/hmi/data/ID5/Plugins/ExtendedHUD"
 #define HUD_APP_PLUGINS "/var/opt/hmi/data/ID5/Plugins"
@@ -49,7 +49,7 @@ const char *hud_app_conflict(const char *plugins_dir);
 /* The worker's command line, the split Sport Bar (approved 2026-11-18). argv points into buf. Returns argc, or
    -1 if it does not fit. */
 int hud_app_worker_argv(const char *dir, const char *gateway, char *buf, size_t cap, const char **argv, int max);
-/* The App information page: "Version 0.0.1, released 2026-11-20" and, from dir/cameras.txt (its "# iso CC" (else
+/* The App information page: "Version 0.0.2, released 2026-11-21" and, from dir/cameras.txt (its "# iso CC" (else
    "# country NAME") and "# date YYYY-MM-DD" lines, written by tools/cameras_build.py and updated without a release: skill
    update-speedcam-db), "Speed cameras: UA-426-2026-11-19" (one short line: the page cuts longer text, car run 8). A missing
    file says so, a missing country or date shows "?". */
