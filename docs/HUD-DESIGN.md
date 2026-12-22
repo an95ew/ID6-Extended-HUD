@@ -15,7 +15,7 @@ Evidence tags:
 | Container activation | `SetVisibility(0x17, 1)` on `82/02` once; persists until the HUD/KOMBI enters sleep | `[verified]` |
 | Placement | Right of the factory speed readout; factory speed and speed-limit sign remain untouched | `[verified]` |
 | Factory text areas | `0x1A` (street) and `0x1B` (distance) render in the factory font **above** the graphic buffer; `0x1B` overlaps its top edge | `[verified]` |
-| Other image handles | `19`/`20` and `44`/`45` accept calls without visible output; `33`/`34`, `37`, and `46` overlap `31`/`32` (producing a washed-out/cropped overlay artifact) and must remain hidden | `[verified]` |
+| Other image handles | `19`/`20` and `44`/`45` accept polygons without visible output (pictures: see "Colour Pictures"); `33`/`34`, `37`, and `46` overlap `31`/`32` (producing a washed-out/cropped overlay artifact) and must remain hidden | `[verified]` |
 
 ## Palette
 
@@ -29,7 +29,20 @@ Fill colors are 1-byte palette indices (not RGB), stored as per-image pen state.
 | `5`, `8`, `11` | Orange shades (used optionally for speed-camera warnings; not used for Sport Bar) | `[verified]` |
 | `0`, `1`, `7`, `9`, `10`, `12–39` | Accepted by terminal, render nothing | `[verified]` |
 
-The 6WB HUD palette provides no red, yellow, or blue. Visual zones are therefore differentiated by **geometry** rather than color. `ImageSetLineColor` (`0x218`) with index `0` is rejected, and stroked outlines are unreliable on hardware, so all elements are rendered as filled polygons.
+The 6WB HUD palette provides no red, yellow, or blue. The Sport Bar's zones are therefore differentiated by **geometry** rather than color. `ImageSetLineColor` (`0x218`) with index `0` is rejected, and stroked outlines are unreliable on hardware, so all elements are rendered as filled polygons.
+
+## Colour Pictures (`ImageAddBitmap 0xC05`, experimental)
+
+The palette limits polygons only. `ImageAddBitmap` carries a run-length coded picture whose pixels have their own RGB colour. **Not yet confirmed on the vehicle**: the facts below come from a KOMBI firmware (BO03) running in an emulator and from other projects (iDriveDeck HUD-Deck, JayJay3071's nbt-android-auto).
+
+| Property | Specification | Tag |
+|---|---|---|
+| Surfaces on `82/02` | `24`/`25` (250×27) in frame `23`; `39`/`40` (250×31) and `44`/`45` (184×89) in frame `38`. `19`/`20` in frame `16` accept a picture but stay invisible | `[static]` |
+| Encoding | Header `x, y, type 1, part, parts, 1`, then RLE32 pixels `A B G R`, zero-padded to 8 bytes; long pictures go out in parts | `[static]` |
+| Size of one call | Up to 1,800 B as built (`--part-bytes N` for less); the largest call the vehicle has taken is 238 B | `[inferred]` |
+| Rate | Other cars: about 2–3 pictures/s; unmeasured here | `[inferred]` |
+
+**M band (`--scene band`, `hud_band.c`)**: a colour rev band after the M cars' HUD: thin rail with notches, a separate fill with a red tip, yellow then red zone, gear and SPORT/SPORT+. It is a worker option for tests; the app never passes it. Its load is capped at 10 KB/s and 4 pictures/s (`HUD_BAND_BYTES_PER_S`, `HUD_BAND_GAP_MS`), because the head unit and the MOST bus are shared with every other function of the car.
 
 ## Throughput and Protocol Limits
 

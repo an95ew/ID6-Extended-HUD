@@ -9,6 +9,9 @@
  *   --swatches FIRST [--seconds S]                              car: 16 colour swatches FIRST..FIRST+15
  *     [--swatch-n N [--swatch-pages P] [--swatch-line]]         ... or N big bars over the whole canvas, P pages of
  *                                                               --seconds each (FIRST, FIRST+N, ...), line colour
+ *   --bitmap-card [--bitmap-hdr HHHHHHHH] [--seconds S]         car: ImageAddBitmap 0xC05 test card (6 RGB colours, red
+ *                                                               first) over --canvas on the second handle, shown only
+ *                                                               if taken, then hidden and cleared; header 01010001
  *   --draw-parked [--seconds S] [--trace pull]                  car: demo sweep (or a trace, with gear), no engine data
  *   --draw-live --udp-port N [--collector PATH --host IP]       car: RPM and speed from a drive collector
  *
@@ -42,6 +45,7 @@ extern char **environ;
 #include <time.h>
 #include <unistd.h>
 #include "drive_frame.h"
+#include "hud_band.h"
 #include "hud_cam.h"
 #include "hud_most.h"
 #include "hud_gear.h"
@@ -53,7 +57,7 @@ extern char **environ;
 #define M_PI 3.14159265358979323846
 #endif
 
-enum mode { M_NONE, M_DUMP, M_SIZE, M_PROBE, M_GRID, M_SWATCH, M_PARKED, M_LIVE };
+enum mode { M_NONE, M_DUMP, M_SIZE, M_PROBE, M_GRID, M_SWATCH, M_BITMAP, M_PARKED, M_LIVE };
 
 static volatile sig_atomic_t g_run = 1;
 static void on_signal(int s) { (void)s; g_run = 0; }
@@ -62,11 +66,16 @@ static struct {
     enum mode mode;
     const char *trace, *settings, *collector, *host, *cameras;
     int cam;   /* --scene cam */
+    int band;  /* --scene band: the colour M band on the picture surfaces (tests only; the app never passes it) */
+    int part_bytes;   /* --part-bytes N: a band picture goes out in calls of at most N bytes (0: as large as they get) */
     int red;   /* --red N: the red fill index for a test; 0 = the settings' red= */
     int rtt, seconds, udp_port, first, last, log, most_inst, container;
     int swatch_n, swatch_pages, swatch_line, trace_set, shift_hold, pen_reset, nhide;
     int in_flight, merge, gear_every, pipeline;   /* 0: the defaults (HUD_IN_FLIGHT, the layout's merging, the collector's) */
+    int live_seconds;   /* --draw-live with --seconds: stop after it (car tests); without, run until TERM (the app) */
+    int any_gear;   /* --any-gear: --draw-live shows the bar in P/N/R too (car tests only; the app never passes it) */
     uint16_t hide[8];
+    uint8_t bmp_hdr[4];   /* --bitmap-hdr: ImageAddBitmap header bytes 6..9 */
     const char *show;   /* how --grid/--swatches bring the image up: switch, set or both */
     hud_profile prof;
     hud_palette pal;
@@ -106,14 +115,14 @@ static int parse_list(const char *s, int *out, int n)
 
 static int usage(void)
 {
-    fputs("usage: hud-worker (--dump | --get-size | --probe-sizes A-B | --grid | --swatches FIRST | --draw-parked |"
+    fputs("usage: hud-worker (--dump | --get-size | --probe-sizes A-B | --grid | --swatches FIRST | --bitmap-card | --draw-parked |"
           " --draw-live --udp-port N) [--most-inst N]"
           " [--trace pull|idle|sweep] [--rtt MS] [--seconds S] [--canvas WxH] [--handles A,B]"
-          " [--scene rpm|cam] [--static-handle N] [--palette b0,b1,y0,y1,r0,r1,ink] [--settings FILE] [--cameras PATH]"
+          " [--scene rpm|cam|band] [--part-bytes N] [--static-handle N] [--palette b0,b1,y0,y1,r0,r1,ink] [--settings FILE] [--cameras PATH]"
           " [--collector PATH --host IP] [--show switch|set|both] [--container N] [--log]"
           " [--swatch-n N --swatch-pages P --swatch-line] [--layout split] [--flash-ms N] [--shift-hold MS]"
           " [--shift-colour N] [--backs fill|none|outline] [--pen-reset] [--hide H,H,...]"
-          " [--in-flight N] [--pipeline] [--merge PTS] [--gear-every N] [--red N]\n", stderr);
+          " [--in-flight N] [--pipeline] [--merge PTS] [--gear-every N] [--red N] [--any-gear] [--bitmap-hdr HHHHHHHH]\n", stderr);
     return 2;
 }
 
@@ -130,11 +139,14 @@ static int parse_args(int argc, char **argv)
     o.seconds = 20;
     o.swatch_pages = 1;
     o.shift_hold = 320;
+    memset(o.bmp_hdr, 1, sizeof o.bmp_hdr);
+    o.bmp_hdr[2] = 0;
     for (i = 1; i < argc; i++) {
         const char *a = argv[i], *n = i + 1 < argc ? argv[i + 1] : NULL;
         if (!strcmp(a, "--dump")) o.mode = M_DUMP;
         else if (!strcmp(a, "--get-size")) o.mode = M_SIZE;
         else if (!strcmp(a, "--grid")) o.mode = M_GRID;
+        else if (!strcmp(a, "--bitmap-card")) o.mode = M_BITMAP;
         else if (!strcmp(a, "--draw-parked")) o.mode = M_PARKED;
         else if (!strcmp(a, "--draw-live")) o.mode = M_LIVE;
         else if (!strcmp(a, "--log")) o.log = 1;
@@ -154,6 +166,7 @@ static int parse_args(int argc, char **argv)
             }
             i++;
         }
+        else if (!strcmp(a, "--any-gear")) o.any_gear = 1;   /* takes no value: before the !n check */
         else if (!n) return usage();
         else if (!strcmp(a, "--swatches") && !parse_list(n, v, 1) && v[0] <= 240) { o.mode = M_SWATCH; o.first = v[0]; i++; }
         else if (!strcmp(a, "--probe-sizes") && sscanf(n, "%d-%d", &v[0], &v[1]) == 2 && v[0] >= 1 && v[1] >= v[0] &&
@@ -173,7 +186,14 @@ static int parse_args(int argc, char **argv)
             o.show = n; i++;
         }
         else if (!strcmp(a, "--container") && !parse_list(n, v, 1) && v[0] >= 1 && v[0] <= 255) { o.container = v[0]; i++; }
-        else if (!strcmp(a, "--scene") && (!strcmp(n, "rpm") || !strcmp(n, "cam"))) { o.cam = !strcmp(n, "cam"); i++; }
+        else if (!strcmp(a, "--scene") && (!strcmp(n, "rpm") || !strcmp(n, "cam") || !strcmp(n, "band"))) {
+            o.cam = !strcmp(n, "cam");
+            o.band = !strcmp(n, "band");
+            i++;
+        }
+        else if (!strcmp(a, "--part-bytes") && !parse_list(n, v, 1) && v[0] >= HUD_BAND_PART_MIN && v[0] <= HUD_MAX_BITMAP) {
+            o.part_bytes = v[0]; i++;
+        }
         else if (!strcmp(a, "--static-handle") && !parse_list(n, v, 1) && v[0] >= 1 && v[0] <= 255) {
             o.hh.static_h = (uint16_t)v[0]; o.hh.static_backs = 1; i++;
         }
@@ -184,13 +204,18 @@ static int parse_args(int argc, char **argv)
         else if (!strcmp(a, "--merge") && !parse_list(n, v, 1) && v[0] <= HUD_MAX_POINTS) { o.merge = v[0] ? v[0] : -1; i++; }
         else if (!strcmp(a, "--pipeline")) o.pipeline = 1;
         else if (!strcmp(a, "--gear-every") && !parse_list(n, v, 1) && v[0] >= 1 && v[0] <= 20) { o.gear_every = v[0]; i++; }
-        else if (!strcmp(a, "--seconds") && !parse_list(n, v, 1) && v[0] >= 1 && v[0] <= 3600) { o.seconds = v[0]; i++; }
+        else if (!strcmp(a, "--seconds") && !parse_list(n, v, 1) && v[0] >= 1 && v[0] <= 3600) { o.seconds = v[0]; o.live_seconds = 1; i++; }
         else if (!strcmp(a, "--udp-port") && !parse_list(n, v, 1) && v[0] >= 1) { o.udp_port = v[0]; i++; }
         else if (!strcmp(a, "--settings")) { o.settings = n; i++; }
         else if (!strcmp(a, "--cameras")) { o.cameras = n; i++; }
         else if (!strcmp(a, "--red") && !parse_list(n, v, 1) && v[0] >= 0 && v[0] <= 255) { o.red = v[0]; i++; }
         else if (!strcmp(a, "--collector")) { o.collector = n; i++; }
         else if (!strcmp(a, "--host")) { o.host = n; i++; }
+        else if (!strcmp(a, "--bitmap-hdr") && n && strlen(n) == 8 && strspn(n, "0123456789abcdefABCDEF") == 8) {
+            int k;
+            for (k = 0; k < 4; k++) { char hx[3] = { n[2 * k], n[2 * k + 1], 0 }; o.bmp_hdr[k] = (uint8_t)strtoul(hx, NULL, 16); }
+            i++;
+        }
         else if (!strcmp(a, "--canvas") && sscanf(n, "%dx%d", &v[0], &v[1]) == 2 && v[0] > 0 && v[1] > 0 &&
                  v[0] <= 4096 && v[1] <= 4096) { hud_geom_split(&o.geom, v[0], v[1]); i++; }
         else if (!strcmp(a, "--handles") && !parse_list(n, v, 2) && v[0] >= 1 && v[0] <= 255 && v[1] >= 1 &&
@@ -203,6 +228,7 @@ static int parse_args(int argc, char **argv)
         else return usage();
     }
     if (o.mode == M_NONE || (o.mode == M_LIVE && !o.udp_port) || (o.collector && !o.host)) return usage();
+    if (o.any_gear && o.mode != M_LIVE) return usage();
     if (o.swatch_n && o.first + o.swatch_n * o.swatch_pages > 256) return usage();
     if (o.merge) o.geom.merge_pts = o.merge < 0 ? 0 : o.merge;
     return 0;
@@ -547,9 +573,12 @@ static void log_call(void *u, const hud_call *c)
     fprintf(stderr, "[hud] tx %s t=%u\n", line, now_ms() - g_t0);
 }
 
+static unsigned long g_sent;   /* payload bytes, for the load line at the end */
+
 static int car_send(void *u, const hud_call *c)
 {
     if (o.log) log_call(u, c);
+    g_sent += c->len;
     return hud_most_send(u, c);
 }
 
@@ -663,6 +692,9 @@ static int run_car(void)
     hud_cam_track trk;
     struct geo_frame geo;
     hud_palette pal_base = o.pal;
+    static hud_band band;
+    hud_band_zones zones;
+    unsigned band_bad = 0, band_fails = 0;
     int ncam = 0, cam_key = -1, cam_logged = -1, ink_red = -1, ink_orange = -1;
     uint32_t geo_at = 0, next_cam = 0, next_heading_log = 0;
     hud_most_set_instance((uint8_t)o.most_inst);
@@ -683,6 +715,9 @@ static int run_car(void)
     apply_red(&o.pal, &pal_base, o.red ? o.red : set.red, set.cam_orange);
     hud_anim_reset(&a);
     hud_live_init(&live);
+    hud_band_init(&band);
+    band.part = o.part_bytes;
+    hud_band_zones_default(&zones);
     start = next_stats = g_t0 = now_ms();
 
     if (o.mode == M_SIZE) {
@@ -722,6 +757,39 @@ static int run_car(void)
         while (g_run && (int32_t)(now_ms() - start) < o.seconds * 1000) { pump(&s); sleep_us(20000); }
         drawn = 1;
     }
+    if (o.mode == M_BITMAP) {   /* first ImageAddBitmap on this car: upload, show only if it was taken, hold, undo all of it */
+        hud_batch_init(&b);
+        hud_remove_all(&b, o.hh.buf[1]);
+        if (hud_bitmap_test_card(&b, o.hh.buf[1], o.geom.canvas_w, o.geom.canvas_h, o.bmp_hdr)) {
+            fprintf(stderr, "[hud] bitmap card %dx%d does not fit one call (%d bytes at most)\n", o.geom.canvas_w,
+                    o.geom.canvas_h, HUD_MAX_BITMAP);
+            hud_most_close();
+            return 2;
+        }
+        fprintf(stderr, "[hud] bitmap card on 82/%02X handle %u, frame %d, %dx%d, header %02x%02x%02x%02x, %u bytes\n",
+                o.most_inst, o.hh.buf[1], o.container, o.geom.canvas_w, o.geom.canvas_h, o.bmp_hdr[0], o.bmp_hdr[1],
+                o.bmp_hdr[2], o.bmp_hdr[3], b.call[1].len);
+        hud_sender_submit(&s, &b, now_ms());
+        wait_idle(&s, 5000);
+        fprintf(stderr, "[hud] bitmap upload: %u ms, %u answers, %u errors, %u timeouts\n", s.st.last_batch_ms, s.st.answers,
+                s.st.errors, s.st.timeouts);
+        if (s.st.errors || s.st.timeouts || s.st.answers < 2)
+            fprintf(stderr, "[hud] bitmap card refused: nothing shown\n");
+        else if (g_run) {
+            hud_batch_init(&b);
+            hud_bitmap_show(&b, o.hh.buf[0], o.hh.buf[1], (uint16_t)o.container);
+            hud_sender_submit(&s, &b, now_ms());
+            wait_idle(&s, 5000);
+            fprintf(stderr, "[hud] bitmap card up: photograph the HUD. Red, yellow, green, blue, white, orange?\n");
+            start = now_ms();
+            while (g_run && (int32_t)(now_ms() - start) < o.seconds * 1000) { pump(&s); sleep_us(20000); }
+        }
+        hud_batch_init(&b);
+        hud_bitmap_undo(&b, o.hh.buf[0], o.hh.buf[1], (uint16_t)o.container);
+        hud_sender_submit(&s, &b, now_ms());
+        wait_idle(&s, 5000);
+        fprintf(stderr, "[hud] bitmap card hidden and cleared: %u errors, %u timeouts in all\n", s.st.errors, s.st.timeouts);
+    }
     if (o.mode == M_SWATCH && o.swatch_n) {
         int page;
         for (page = 0; page < o.swatch_pages && g_run; page++) {
@@ -754,6 +822,7 @@ static int run_car(void)
         if (o.collector) child = spawn_collector();
         fd = open_udp(o.udp_port);
         if (fd < 0) fprintf(stderr, "[hud] UDP port %d: %s\n", o.udp_port, strerror(errno));
+        if (o.any_gear) fputs("[hud] --any-gear: test only, the bar also shows in P, N and R\n", stderr);
     }
     if (o.mode == M_PARKED || o.mode == M_LIVE) {
         if (o.container || o.pen_reset || o.nhide) {
@@ -776,7 +845,7 @@ static int run_car(void)
             hud_sender_submit(&s, &b, now_ms());
             wait_idle(&s, 3000);
         }
-        while (g_run && (o.mode == M_LIVE || (int32_t)(now_ms() - start) < o.seconds * 1000)) {
+        while (g_run && ((o.mode == M_LIVE && !o.live_seconds) || (int32_t)(now_ms() - start) < o.seconds * 1000)) {
             uint32_t t = now_ms();
             hud_scene scene = HUD_SCENE_RPM;
             int cam_mode = 0, cam_dist = 0, cam_limit = 0;   /* 1: badge with the bar, 2: the whole picture */
@@ -841,7 +910,7 @@ static int run_car(void)
                    values; engine off (0 rpm), P, N, R, a gearbox value not mapped yet or no fresh data: nothing of ours. */
                 a.gear = hud_live_gear(&live, t);
                 rpm = hud_live_rpm(&live, t);
-                scene = hud_live_gate(scene, (int)rpm, a.gear);
+                scene = o.any_gear ? hud_live_gate_any_gear(scene, (int)rpm) : hud_live_gate(scene, (int)rpm, a.gear);
                 if (rpm < 0) {
                     hud_anim_reset(&a);
                     rpm = 0;
@@ -874,7 +943,33 @@ static int run_car(void)
             hud_anim_step(&a, rpm, t);
             pump(&s);
             if (hud_sender_ready(&s)) {
-                if (cam_mode == 2) {   /* the whole picture: redrawn every 10 m (the bar), not every loop */
+                if (o.band) {
+                    if (band_bad != s.st.errors + s.st.timeouts) {   /* a refused or lost picture: send both again */
+                        band_bad = s.st.errors + s.st.timeouts;
+                        hud_band_forget(&band);
+                        if (++band_fails == 3 && o.mode == M_PARKED) {   /* a car that refuses pictures is not asked forever */
+                            fprintf(stderr, "[hud] band refused: stopped after %u errors, %u timeouts\n", s.st.errors, s.st.timeouts);
+                            g_run = 0;
+                        }
+                    }
+                    hud_batch_init(&b);
+                    if (scene == HUD_SCENE_RPM) {
+                        hud_band_values v;
+                        v.rpm = (int)a.rpm;
+                        v.gear = a.gear;
+                        v.mode = o.mode == M_PARKED ? HUD_MODE_SPORT : hud_live_mode(&live, t);
+                        zones.shift = set.blink_rpm;
+                        if (hud_band_frame(&b, &band, &zones, &v, t) > 0) {
+                            hud_sender_submit(&s, &b, t);
+                            drawn = 1;
+                            if (o.mode == M_LIVE && a.have && !lag_wait) { lag_sample = last_sample; lag_done = s.st.done; lag_wait = 1; }
+                        }
+                    } else if (drawn) {
+                        hud_band_clear(&b, &band);
+                        hud_sender_submit(&s, &b, t);
+                        drawn = 0;
+                    }
+                } else if (cam_mode == 2) {   /* the whole picture: redrawn every 10 m (the bar), not every loop */
                     int key = cam_limit * 1000 + (cam_dist > 0 ? cam_dist / 10 : -1) + 1;
                     if (key != cam_key) {
                         hud_batch_init(&b);
@@ -930,12 +1025,18 @@ static int run_car(void)
     if (drawn) {
         wait_idle(&s, 2000);
         hud_batch_init(&b);
-        hud_strip_clear(&b, &o.hh);
+        if (o.band) hud_band_clear(&b, &band);
+        else hud_strip_clear(&b, &o.hh);
         hud_sender_submit(&s, &b, now_ms());
         wait_idle(&s, 2000);
     }
     if (child > 0) { kill(child, SIGTERM); waitpid(child, NULL, 0); }
     if (fd >= 0) close(fd);
+    if (o.mode == M_PARKED || o.mode == M_LIVE) {   /* our share of the head unit, which other apps need too */
+        double ran = (now_ms() - g_t0) / 1000.0, cpu = (double)clock() / CLOCKS_PER_SEC;
+        fprintf(stderr, "[hud] load: %.2f s of processor time in %.1f s = %.1f%% of one core, %lu payload bytes = %.0f B/s, %u calls\n",
+                cpu, ran, ran > 0 ? 100 * cpu / ran : 0, g_sent, ran > 0 ? g_sent / ran : 0, s.st.calls);
+    }
     hud_most_close();
     return 0;
 }
@@ -952,6 +1053,6 @@ int main(int argc, char **argv)
     /* A DSI send has no timeout; bound the whole run as the diagnostic workers do. */
     /* Run 3: the bars page through --seconds each; an alarm of one page killed S0f on page 5, uncleared. */
     if (o.mode != M_DUMP)
-        alarm((unsigned)(o.mode == M_LIVE ? 0 : o.seconds * (o.mode == M_SWATCH && o.swatch_n ? o.swatch_pages : 1) + 30));
+        alarm((unsigned)(o.mode == M_LIVE && !o.live_seconds ? 0 : o.seconds * (o.mode == M_SWATCH && o.swatch_n ? o.swatch_pages : 1) + 30));
     return o.mode == M_DUMP ? run_dump() : run_car();
 }

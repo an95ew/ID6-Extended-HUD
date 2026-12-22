@@ -1,0 +1,82 @@
+---
+name: system-limits
+description: Budget check before making ExtendedHUD draw more often, send more calls, read more car data or add a feature that shares the MOST bus / head unit (finer RPM steps, higher frame rate, new CDS names, new OBD reads, a second picture). Gives the measured hardware and software limits of the NBT Evo + 6WB HUD path, a desk replay that prices a change in frames, calls and bytes per second from a real car trace, and the car checks that prove the change does not hurt the factory functions or other apps.
+---
+
+# System limits: price a change before you build it
+
+Answer three questions, in order, with numbers. Mark each **[car]** / **[static]** / **[inferred]** (as in `.claude/rules/car-headunit.md`, which stays the authority; update it when a check here learns something).
+
+1. **Does the source even have it?** (data rate and resolution)
+2. **Can the display show it?** (pixels, frame rate, latency)
+3. **What does it cost everyone else?** (MOST pipe, head-unit CPU, the factory functions and other apps)
+
+## The limits we know
+
+| Link | Limit | Tag |
+|---|---|---|
+| CDS `engine.RPMSpeed` | integer rpm (1 rpm), **~10 Hz** (dt median 101 ms at interval 50), only on change | [car] run 9 |
+| CDS GPS (`GPSPosition`, `GPSExtendedInfo`) | 1 Hz | [car] run 9 |
+| OBD over the MOST tunnel | ~260 ms a request | [car] run 5 |
+| HUD call answer | **~250 ms per call whatever the window**; answers of a frame come together | [car] run 6 |
+| Calls in flight | window 32 proven (0 errors); the factory uses 3 | [car] run 6 W5 |
+| Frames | two buffers (31/32) + `--pipeline` = two frames overlap → **ceiling ~161 ms = 6.2 fps** (5.5 fps seen in run 7). More needs a third buffer image | [car] run 6/7 |
+| Batch | ≤ 48 calls, polygon ≤ 58 points / 238 B proven | [static] / [car] run 7 |
+| Latency (sample → picture) | CDS ≤ 100 ms + easing τ 45 ms + ~250 ms answer ≈ **0.3–0.4 s**; finer steps or more fps do **not** shorten it | [car] run 9 lag 310 ms |
+| Sport Bar pixels | 120×72, 12 fields ≈ 7.2 px each: **116 rpm/px** (0–5000), **46 rpm/px** (5000–7000). Bar motion finer than that cannot show | [static] hud_geom_split |
+| Unknown | MOST control-channel headroom, `DSYSMOSTServer` / hu-omap CPU under our load, the factory's own 82/xx traffic share | — |
+
+Today's build on the run-9 drive (replay below): **2.8 frames/s, 30 calls/s, ~1.3 KB/s**. The heaviest load ever proven clean on the car: run 6 W5, 6.2 fps with ≤ 12-call frames ≈ **75 calls/s**.
+
+## Desk: price the change (replay)
+
+`load_replay.c` (this folder) runs the real `hud_strip` + `hud_sender` code over a recorded CDS trace with a simulated HUD.
+
+```sh
+S=<scratchpad>; mkdir -p $S/lr
+python3 - > $S/lr/trace.txt <<'EOF'
+import re
+for l in open('.claude/stories/speed-cameras/car-run-9/logs/hud-cds.log', errors='replace'):
+    m = re.match(r'(\d+) update engine.RPMSpeed = \{"RPMSpeed":(-?[\d.]+)\}', l)
+    if m: print(m.group(1), m.group(2))
+EOF
+cc -O2 -std=c99 -D_POSIX_C_SOURCE=200809L -Inative/src/hud -o $S/lr/lr .claude/skills/system-limits/load_replay.c \
+  native/src/hud/hud_strip.c native/src/hud/hud_proto.c native/src/hud/hud_sender.c native/src/hud/hud_cam.c -lm
+$S/lr/lr 50 250 $S/lr/trace.txt        # today
+$S/lr/lr 10 250 $S/lr/trace.txt 15     # candidate: STEP RTT TRACE [HYST]
+```
+
+For smoothness use `depth_model.c` (same build line, plus `native/src/hud/hud_cam.c hud_proto.c`; no sender): `DEPTH RTT TRACE [DT]` gives fps
+while the revs move and how far the picture trails them. Run 9: depth 2 → 8.4 fps / 236 rpm behind; depth 4 → 15.7 / 228; RTT 100 → 138 rpm.
+Frames in flight buy motion fps; only the answer time buys delay. **Answered ≠ visible:** measure the real delay with 240 fps video
+(HUD + cluster needle) before trusting either model.
+
+Calibration: the replay's 2.8 frames/s matches run 9's 2171 batches within ~15 %. For a change the harness doesn't model (new scene, more calls a frame), add it to the harness the same way, don't guess.
+
+**Colour pictures** (M band, `hud_band.c`): use `band_replay.c` (same build line plus `hud_band.c`): `band_replay RTT TRACE [PART]`. Run 9's
+drive, 2026-12-22:
+
+| | Sport Bar | M band as first built | M band now |
+|---|---|---|---|
+| Average | 1.3 KB/s, 30 calls/s | 11.5 KB/s, 12 calls/s | **3.2 KB/s, 3.3 calls/s** |
+| Worst second | – | 32.6 KB | **13.7 KB** |
+| Non-stop full-throttle trace (emulator) | 6.5 KB/s | 21 KB/s | **9.8 KB/s, ~2 pictures/s** |
+| Drawing one picture (Mac) | – | 7.8 ms | **0.12 ms** |
+
+The band is held to 10 KB/s (`HUD_BAND_BYTES_PER_S`) **[inferred]**: about half of what another 6WB car reached (7 KB in 360-490 ms). Our car's
+byte limit is unmeasured; until then don't raise it. Bytes, not calls, are what pictures cost.
+The worker ends every drawing run with `[hud] load: … % of one core, … B/s`: read it on the car, not on the Mac.
+
+**Rules of thumb:** stay under **~75 calls/s** and **6 fps** (proven); a change that keeps the pipe saturated while cruising (not only during a pull) is a new load class and needs the car check. Rerun with RTT 200 and 300 to see the sensitivity.
+
+## Car: prove it doesn't hurt anything (skill `car-run`, bounded, parked first)
+
+Before / during / after, same conditions (engine running, idle and a held 2–3k), 2 min each:
+
+1. **Our pipe:** worker stats line in omap `/tmp/hud-sportbar.log`: errors, timeouts, strays must stay 0; `batch` and `lag` near 250–350 ms. Rising lag = saturated.
+2. **Data sources unchanged:** `dt` of `engine.RPMSpeed` in `/tmp/hud-cds.log` still ~100 ms; GPS still 1 Hz.
+3. **Head unit CPU:** `pidin -F "%a %N %J %H" | grep -E 'hud|DSYSMOST|HmiMain'` on both nodes (`on -f hu-omap ...`), twice 10 s apart; compare the run-time column. (`hogs` may be missing on this trimmed userland: check `ls /usr/bin/hogs /bin/hogs` first and record the result in the rules.)
+4. **Factory functions (owner, one look each):** factory HUD speed and media pop-up, KOMBI nav arrow during a route, CarPlay audio and map (no stutter), iDrive menu speed, ShiftDeck / other plugins still update.
+5. Any regression: stop the worker (`$T abort`), note it in the run README, and the change does not ship.
+
+Write the numbers into the story's README and the distilled limits into `.claude/rules/car-headunit.md`.

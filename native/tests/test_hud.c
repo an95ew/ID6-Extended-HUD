@@ -4,6 +4,7 @@
 #include "hud/hud_app.h"
 #include "hud/hud_gear.h"
 #include "hud/hud_cds.h"
+#include "hud/hud_band.h"
 #include "hud/hud_cam.h"
 #include "drive_frame.h"
 #include <stdlib.h>
@@ -594,6 +595,11 @@ static void test_gear(void) {
     assert(hud_live_gate(HUD_SCENE_RPM, 0, 1) == HUD_SCENE_NONE);    /* engine off */
     assert(hud_live_gate(HUD_SCENE_RPM, 820, 0) == HUD_SCENE_NONE);  /* P, N, R or a value not mapped yet */
     assert(hud_live_gate(HUD_SCENE_RPM, -1, 3) == HUD_SCENE_NONE);   /* no fresh revs */
+    /* --any-gear (car tests only): P/N/R show, but never with the engine off, without fresh revs, or outside the bar's scene */
+    assert(hud_live_gate_any_gear(HUD_SCENE_RPM, 820) == HUD_SCENE_RPM);
+    assert(hud_live_gate_any_gear(HUD_SCENE_RPM, 0) == HUD_SCENE_NONE);
+    assert(hud_live_gate_any_gear(HUD_SCENE_RPM, -1) == HUD_SCENE_NONE);
+    assert(hud_live_gate_any_gear(HUD_SCENE_NONE, 820) == HUD_SCENE_NONE);   /* Comfort without Always, factory nav */
 }
 
 
@@ -735,6 +741,8 @@ static void test_app(void) {
         assert(strcmp(argv[i], "--text-clear") && strcmp(argv[i], "--text-visible"));   /* no nav in this build */
     }
     assert(found == 127);
+    for (i = 0; i < argc; i++)   /* test flags: never in the app (--seconds would end the live worker) */
+        assert(strcmp(argv[i], "--any-gear") && strcmp(argv[i], "--seconds"));
     assert(hud_app_worker_argv(HUD_APP_DIR, "x", buf, 20, argv, HUD_APP_MAX_ARGS) == -1);
 
     assert(hud_app_conflict(dir) == NULL);
@@ -1378,8 +1386,218 @@ static void test_cameras(void)
     }
 }
 
+/* NBT_RLE32 back to pixels, for the round trip; -1 on a bad stream. */
+static int rle32_decode(const uint8_t *d, int n, uint32_t *px, int max) {
+    int at = 0, k = 0;
+    while (at < n && k < max) {
+        int c = d[at++], m = c & 0x7F, j;
+        if (!c) break;
+        for (j = 0; j < m; j++) {
+            const uint8_t *q = d + at + ((c & 0x80) ? 0 : 4 * j);
+            if (k >= max || at + 4 > n) return -1;
+            px[k++] = (uint32_t)q[0] << 24 | (uint32_t)q[3] << 16 | (uint32_t)q[2] << 8 | q[1];
+        }
+        at += (c & 0x80) ? 4 : 4 * m;
+    }
+    return k;
+}
+
+static void test_bitmap(void) {
+    static const uint8_t hdr[4] = { 1, 1, 1, 1 };
+    uint32_t px[400], back[120 * 72];
+    uint8_t out[1024];
+    hud_batch b;
+    hud_call c;
+    int n, i;
+    /* A A A B: a run of 3, one literal, zeros to 16; pixels A B G R */
+    px[0] = px[1] = px[2] = 0xFFFF0000u;
+    px[3] = 0x80112233u;
+    n = hud_rle32(px, 4, 1, out, sizeof out);
+    assert(n == 16);
+    assert(!memcmp(out, "\x83\xff\x00\x00\xff\x01\x80\x33\x22\x11\0\0\0\0\0\0", 16));
+    /* 200 equal: runs of 127 and 73 */
+    for (i = 0; i < 200; i++) px[i] = 0xFF00FF00u;
+    n = hud_rle32(px, 200, 1, out, sizeof out);
+    assert(n == 16 && out[0] == 0xFF && out[5] == (0x80 | 73) && out[10] == 0);
+    /* three different: one literal packet of 3 */
+    px[0] = 1; px[1] = 2; px[2] = 3;
+    n = hud_rle32(px, 3, 1, out, sizeof out);
+    assert(n == 16 && out[0] == 3);
+    assert(hud_rle32(px, 3, 1, out, 8) == -1);       /* does not fit */
+    /* the card on 120 x 72 (82/02 31/32): one valid call under the payload limit, six stripes back from the stream */
+    hud_batch_init(&b);
+    assert(hud_bitmap_test_card(&b, 32, 120, 72, hdr) == 0 && b.n == 1);
+    assert(b.call[0].fkt == 0xC05 && b.call[0].len <= HUD_MAX_PAYLOAD && hud_call_valid(&b.call[0]));
+    assert(!memcmp(b.call[0].p, "\x00\x20\0\0\0\0\x01\x01\x01\x01", 10));
+    n = rle32_decode(b.call[0].p + 10, b.call[0].len - 10, back, 120 * 72);
+    assert(n == 120 * 72);
+    assert(back[0] == 0xFFFF0000u && back[119] == 0xFFFF0000u && back[11 * 120] == 0xFFFF0000u);
+    assert(back[12 * 120] == 0xFFFFFF00u && back[30 * 120 + 5] == 0xFF00FF00u && back[40 * 120] == 0xFF0000FFu);
+    assert(back[50 * 120] == 0xFFFFFFFFu && back[71 * 120 + 119] == 0xFFFF8000u);
+    printf("bitmap card 120x72: %u bytes\n", b.call[0].len);
+    /* the three surfaces of car steps C5a, C5c, C5d: over the normal payload, sent from the big buffer */
+    {
+        static const struct { int h, w, hgt; } sf[3] = { { 25, 250, 27 }, { 20, 250, 116 }, { 45, 184, 89 } };
+        static uint32_t all[250 * 116];
+        char line[64];
+        for (i = 0; i < 3; i++) {
+            const hud_call *k = &b.call[0];
+            int w = sf[i].w, last = w * sf[i].hgt - 1;
+            hud_batch_init(&b);
+            assert(hud_bitmap_test_card(&b, (uint16_t)sf[i].h, w, sf[i].hgt, hdr) == 0 && b.n == 1);
+            assert(k->big && k->len > HUD_MAX_PAYLOAD && k->len <= HUD_MAX_BITMAP && hud_call_valid(k));
+            assert(hud_call_handle(k) == sf[i].h && !memcmp(hud_call_bytes(k), k->p, 10));
+            assert(rle32_decode(hud_call_bytes(k) + 10, k->len - 10, all, last + 1) == last + 1);
+            assert(all[0] == 0xFFFF0000u && all[last] == 0xFFFF8000u);
+            assert(all[w - 1] == (sf[i].hgt < 60 ? 0xFFFF8000u : 0xFFFF0000u));
+            assert(hud_call_format(k, line, sizeof line) > 2 * k->len);
+            printf("bitmap card %dx%d: %u bytes\n", w, sf[i].hgt, k->len);
+        }
+        /* everything shown is hidden again; frame 0x17 stays, the app keeps it open */
+        hud_batch_init(&b);
+        assert(hud_bitmap_show(&b, 19, 20, 16) == 0 && b.n == 3);
+        assert(!memcmp(b.call[0].p, "\x00\x14\x01", 3) && !memcmp(b.call[1].p, "\x00\x13\x00\x14", 4));
+        assert(!memcmp(b.call[2].p, "\x00\x10\x01", 3));
+        hud_batch_init(&b);
+        assert(hud_bitmap_undo(&b, 19, 20, 16) == 0 && b.n == 5);
+        assert(b.call[0].fkt == 0x204 && !memcmp(b.call[0].p, "\x00\x10\x00", 3));
+        assert(b.call[1].fkt == 0x204 && !memcmp(b.call[1].p, "\x00\x14\x00", 3));
+        assert(b.call[2].fkt == 0x204 && !memcmp(b.call[2].p, "\x00\x13\x00", 3));
+        assert(b.call[3].fkt == 0x220 && b.call[4].fkt == 0x220);
+        hud_batch_init(&b);
+        assert(hud_bitmap_undo(&b, 24, 25, 0x17) == 0 && b.n == 4 && b.call[0].p[1] == 25);
+    }
+    /* a big surface does not fit one call */
+    hud_batch_init(&b);
+    assert(hud_bitmap_test_card(&b, 23, 309, 200, hdr) == -1 && b.n == 0);
+    /* validity: header plus data padded to 8 */
+    c.fkt = HUD_ADD_BITMAP;
+    c.big = NULL;
+    memset(c.p, 0, sizeof c.p);
+    c.p[1] = 5;
+    c.len = 18;
+    assert(hud_call_valid(&c));
+    c.len = 19;
+    assert(!hud_call_valid(&c));
+    c.len = 10;
+    assert(!hud_call_valid(&c));
+    assert(!strcmp(hud_call_name(0xC05), "ImageAddBitmap"));
+}
+
+/* The M band: what is drawn, how it is split over the two surfaces, and that only changes are sent. */
+static void test_band(void) {
+    static uint32_t top[250 * 31], low[184 * 89], back[184 * 89];
+    static uint8_t joined[HUD_BAND_BYTES];
+    static hud_band d;
+    static hud_batch b;
+    hud_band_zones z;
+    hud_band_values v = { 3000, 3, HUD_MODE_SPORT };
+    unsigned i, n = 0;
+    int r, sent;
+    uint32_t now = 5000;
+#define TOP(x, y) (top[((y) - 18) * 250 + (x)] & 0xFFFFFFu)
+#define LOW(x, y) (low[((y) - 27) * 184 + (x)] & 0xFFFFFFu)
+    hud_band_zones_default(&z);
+    hud_band_draw(0, &z, &v, top);
+    hud_band_draw(1, &z, &v, low);
+    assert(TOP(80, 30) == 0xF4F4F4 && TOP(91, 30) == 0xF0302C && TOP(140, 30) == 0x383838);     /* fill, its red tip, empty track */
+    assert(TOP(140, 21) == 0xF4F4F4 && TOP(225, 21) == 0xF0302C && TOP(140, 23) == 0);          /* the rail, red from 7000; the gap */
+    assert(TOP(166, 26) == 0xE4C01C && TOP(170, 26) == 0xE4C01C && TOP(188, 25) == 0xE4C01C && TOP(200, 26) == 0xF0302C && TOP(200, 30) == 0x383838);   /* solid yellow, then red, upper half */
+    assert(LOW(80, 55) == 0xF4F4F4 && LOW(110, 77) == 0xF0302C);            /* gear 3 white, SPORT red */
+    assert(LOW(25, 69) == 0xF4F4F4);                                        /* the 0 is closed at the top */
+    assert(LOW(100, 27) == 0 && top[0] == 0);                               /* the seam; black is transparent */
+    v.rpm = 6400;
+    hud_band_draw(0, &z, &v, top);
+    hud_band_draw(1, &z, &v, low);
+    assert(TOP(80, 30) == 0xF0302C && TOP(140, 21) == 0xF0302C && LOW(80, 55) == 0xF0302C);     /* from the Shift point: all red */
+    v.gear = 0;
+    v.mode = HUD_MODE_UNKNOWN;
+    hud_band_draw(1, &z, &v, low);
+    assert(LOW(80, 55) == 0 && LOW(110, 77) == 0);                           /* nothing known: nothing shown */
+    /* the first frame: both surfaces, both brought up, frame 38 opened */
+    hud_band_init(&d);
+    hud_batch_init(&b);
+    v.rpm = 3000; v.gear = 3; v.mode = HUD_MODE_SPORT;
+    assert(hud_band_frame(&b, &d, &z, &v, now += 1000) == (int)b.n);
+    for (i = 0; i < b.n; i++) assert(hud_call_valid(&b.call[i]));
+    assert(b.call[0].fkt == 0xC05 && !memcmp(hud_call_bytes(&b.call[0]), "\x00\x28\x00\x00\x00\x12\x01\x01\x01\x01", 10));
+    assert(b.call[1].fkt == 0x204 && b.call[2].fkt == 0x20E && !memcmp(b.call[2].p, "\x00\x27\x00\x28", 4));
+    for (i = 3; b.call[i].fkt == 0xC05; i++) {   /* the low picture's parts, 66 px left, join to the drawn picture */
+        const uint8_t *p = hud_call_bytes(&b.call[i]);
+        assert(!memcmp(p, "\x00\x2d\xff\xbe\x00\x00\x01", 7) && p[7] == i - 2);
+        memcpy(joined + n, p + 10, b.call[i].len - 10u);
+        n += b.call[i].len - 10u;
+    }
+    assert(hud_call_bytes(&b.call[3])[8] == i - 3);
+    v.rpm = 3000;
+    hud_band_draw(1, &z, &v, low);
+    assert(rle32_decode(joined, (int)n, back, 184 * 89) == 184 * 89 && !memcmp(back, low, sizeof low));
+    assert(b.call[b.n - 1].fkt == 0x204 && !memcmp(b.call[b.n - 1].p, "\x00\x26\x01", 3));
+    hud_batch_init(&b);
+    v.rpm = 3005;                                                           /* the same pixels: nothing to send */
+    assert(hud_band_frame(&b, &d, &z, &v, now += 1000) == 0 && b.n == 0);
+    /* above 2000 rpm a change of revs is one picture and one switch, back to the other buffer */
+    for (r = 3100, sent = 0; r < 6300; r += 100) {
+        hud_batch_init(&b);
+        v.rpm = r;
+        if (hud_band_frame(&b, &d, &z, &v, now += 1000) == 0) continue;
+        assert(b.n == 2 && b.call[0].fkt == 0xC05 && b.call[1].fkt == 0x20E && b.call[0].len < 1700);
+        assert(hud_call_handle(&b.call[0]) == (sent & 1 ? 40 : 39));
+        sent++;
+    }
+    assert(sent == 32);
+    hud_batch_init(&b);
+    v.gear = 4;                                                             /* a gear change: the low surface only */
+    assert(hud_band_frame(&b, &d, &z, &v, now += 1000) > 0 && hud_call_handle(&b.call[0]) == 44);
+    hud_batch_init(&b);
+    assert(hud_band_clear(&b, &d) == 0 && b.n == 9 && !memcmp(b.call[0].p, "\x00\x26\x00", 3));
+    hud_batch_init(&b);
+    assert(hud_band_frame(&b, &d, &z, &v, now += 1000) > 5);                             /* after a clear everything goes out again */
+    /* the pipe is shared: revs wait 250 ms, longer after a big picture, a gear change does not */
+    hud_batch_init(&b); v.rpm = 5000; assert(hud_band_frame(&b, &d, &z, &v, now += 1000) > 0);
+    hud_batch_init(&b); v.rpm = 5400; assert(hud_band_frame(&b, &d, &z, &v, now + 249) == 0);
+    assert(hud_band_frame(&b, &d, &z, &v, now + 250) == 2);
+    hud_batch_init(&b); v.gear = 5; assert(hud_band_frame(&b, &d, &z, &v, now + 251) > 0);
+    hud_batch_init(&b); v.rpm = 1500; now += 2000; assert(hud_band_frame(&b, &d, &z, &v, now) > 0);
+    hud_batch_init(&b); v.rpm = 1200; assert(hud_band_frame(&b, &d, &z, &v, now + 300) == 0 && b.n == 0);
+    assert(hud_band_frame(&b, &d, &z, &v, now + 700) > 0);
+    {   /* the worst case, a new gear or shift colour every 100 ms for 30 s, stays near the budget */
+        unsigned long sent = 0;
+        now += 5000;
+        for (r = 0; r < 300; r++) {
+            v.gear = 1 + r % 8;
+            v.rpm = r & 1 ? 6500 : 3000;
+            hud_batch_init(&b);
+            assert(hud_band_frame(&b, &d, &z, &v, now + (uint32_t)r * 100) >= 0);
+            for (i = 0; i < b.n; i++) sent += b.call[i].len;
+        }
+        assert(sent > 200000 && sent < (30 + 2) * HUD_BAND_BYTES_PER_S);
+        now += 40000;
+    }
+    /* --part-bytes: the same picture in small calls, for a car whose control channel refuses long ones */
+    hud_band_init(&d);
+    d.part = 438;
+    hud_batch_init(&b);
+    v.rpm = 3000; v.gear = 3;
+    assert(hud_band_frame(&b, &d, &z, &v, now += 1000) > 10 && b.n <= HUD_MAX_CALLS);
+    for (i = 0, n = 0; i < b.n; i++) {
+        const uint8_t *p = hud_call_bytes(&b.call[i]);
+        if (b.call[i].fkt != 0xC05) continue;
+        assert(hud_call_valid(&b.call[i]) && b.call[i].len <= 438);
+        if (hud_call_handle(&b.call[i]) != 45) continue;
+        memcpy(joined + n, p + 10, b.call[i].len - 10u);
+        n += b.call[i].len - 10u;
+    }
+    hud_band_draw(1, &z, &v, low);
+    assert(rle32_decode(joined, (int)n, back, 184 * 89) == 184 * 89 && !memcmp(back, low, sizeof low));
+#undef TOP
+#undef LOW
+}
+
 int main(void) {
+    test_band();
     test_proto();
+    test_bitmap();
     test_fields();
     test_anim();
     test_frames();

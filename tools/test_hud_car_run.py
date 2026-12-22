@@ -214,12 +214,59 @@ class CarRunTest(unittest.TestCase):
             self.assertEqual([p[:4] for p in asked], ["Copy", "B1b:"])
 
     def test_only_query_steps_are_readonly(self):
-        drawing = ("--grid", "--swatches", "--draw-parked", "--draw-live", "--check-parked")
+        drawing = ("--grid", "--swatches", "--bitmap-card", "--draw-parked", "--draw-live", "--check-parked")
         for k, st in STEPS.items():
             if st.readonly:
                 self.assertFalse(any(a in st.args for a in drawing), k)
             elif st.kind == "ours":
                 self.assertTrue(any(a in st.args for a in drawing), k)
+
+    def test_colour_card_keeps_its_own_surface(self):
+        # The bar's values from the session must not replace the card's: a picture has to be exactly the surface's size.
+        state = {"handles": "31,32", "canvas": "120x72", "inst": "2", "container": "23"}
+        for k, canvas in (("C5a", "250x27"), ("C5b", "250x27"), ("C5c", "250x31"), ("C5d", "184x89")):
+            args = worker_args(STEPS[k], state)
+            self.assertEqual([args[i + 1] for i, a in enumerate(args) if a == "--canvas"], [canvas], k)
+            for flag in ("--handles", "--container", "--most-inst"):
+                self.assertEqual(args.count(flag), 1, (k, flag))
+        state["bmphdr"] = "01010101"
+        self.assertEqual(worker_args(STEPS["C5c"], state)[-2:], ["--bitmap-hdr", "01010101"])
+        self.assertEqual(worker_args(STEPS["C5a"], state).count("--bitmap-hdr"), 1)
+
+    def test_abort_hides_the_picture_surfaces(self):
+        head = FakeHead()
+        with tempfile.TemporaryDirectory() as d:
+            s = self.session(head, d)
+            s.run("A2")
+            s.stage({"hud-sportbar-qnx": b"x"})
+            s.abort()
+            self.assertNotIn("--hide", head.sent[-1])
+            s.run("C5c")
+            s.abort()
+            self.assertIn("--hide 38,24,25,39,40,44,45", head.sent[-1])
+
+    def test_band_steps(self):
+        self.assertNotIn("--part-bytes", worker_args(STEPS["C5e"], {}))
+        self.assertEqual(worker_args(STEPS["C5f"], {"partbytes": "438"})[-2:], ["--part-bytes", "438"])
+        self.assertNotIn("--part-bytes", worker_args(STEPS["C5a"], {"partbytes": "438"}))
+        line = ("[hud] rpm 2705 gear 5: batches 349 done 347 replaced 0 failed 0, calls 767 answers 763 errors {} timeouts 0 strays 0,"
+                " batch 25 ms (max 70), lag 0 ms (max 0), gear raw -1 mode unknown\n[car-run] rc=0\n")
+        good, bad = parse_log(line.format(0)), parse_log(line.format(2))
+        self.assertNotIn("flags", good)
+        self.assertIn("347", good["frames"])
+        load = parse_log("[hud] load: 0.42 s of processor time in 30.5 s = 1.4% of one core, 95000 payload bytes = 3115 B/s, 99 calls\n")
+        self.assertEqual(load["load"], "1.4% of one core, 3115 B/s")
+        self.assertIn("flags", bad)
+
+    def test_refused_card_is_flagged(self):
+        # A made-up refusal in the worker's own log format; replace with the real lines after the first car run.
+        found = parse_log("[hud] rx C05 op 9 len 4: 00 19 06 04\n[hud] bitmap upload: 260 ms, 2 answers, 1 errors, 0 timeouts\n"
+                          "[hud] bitmap card refused: nothing shown\n[car-run] rc=0\n")
+        self.assertIn("flags", found)
+        found = parse_log("[hud] rx 220 op D len 2: 00 19 t=250\n[hud] rx C05 op D len 4: 00 19 01 01 t=400\n"
+                          "[hud] bitmap upload: 400 ms, 2 answers, 0 errors, 0 timeouts\n[hud] bitmap card up: photograph the HUD.\n"
+                          "[hud] bitmap card hidden and cleared: 0 errors, 0 timeouts in all\n[car-run] rc=0\n")
+        self.assertNotIn("flags", found)
 
     def test_steps_need_staging_and_values(self):
         head = FakeHead()

@@ -95,3 +95,8 @@ hud_scene hud_live_gate(hud_scene scene, int rpm, int gear)
 {
     return scene == HUD_SCENE_RPM && !(rpm > 0 && gear >= 1 && gear <= 9) ? HUD_SCENE_NONE : scene;
 }
+
+hud_scene hud_live_gate_any_gear(hud_scene scene, int rpm)
+{
+    return scene == HUD_SCENE_RPM && !(rpm > 0) ? HUD_SCENE_NONE : scene;
+}

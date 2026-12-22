@@ -93,3 +93,4 @@ Enable `SHIFTDECK_TRACE=1` in the collector environment to inspect raw MOST exch
 - `cameras.txt` in the plugin folder (generated per country by `tools/cameras_build.py` from `tools/cameras_sources.json`) is passed via `--cameras`. Alerts require vehicle GPS/heading from CDS (`cds.txt` kinds `gps`, `heading`) and a running engine. Implementation: `native/src/hud/hud_cam.[ch]`.
 - `settings.txt` supports `cameras=0|1` (default `1`), `cam_dist=300|500|800`, `cam_orange=0|1`, and optional `red=N` (custom fill palette index; `0` keeps the default white palette).
 - Desk simulation: `native/build/hud-worker --dump --scene cam ...`; parked vehicle preview: `--draw-parked --scene cam`.
+- `--scene band` draws the experimental colour M band (`hud_band.c`). It is not in `hud_app_worker_argv`: adding it to the app needs a vehicle result and the owner's yes.

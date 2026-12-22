@@ -21,7 +21,8 @@ Drive the entire session in a single agent loop: the agent, the operator at the 
 2. Verify all host tests pass:
    - `make -C native test`
    - `python3 -B -m unittest discover -s tools -p 'test_*.py'`
-3. Open the shared SSH ControlMaster connection and verify the host key.
+3. Rehearse new draw steps in the emulated 6WB if it is set up on the laptop (local, outside the repo): it takes the worker with the exact options `worker_args` builds and shows what the firmware draws. It proves neither speed nor the vehicle's data link.
+4. Open the shared SSH ControlMaster connection and verify the host key.
 
 ## Vehicle State Rules
 
@@ -49,6 +50,7 @@ Drive the entire session in a single agent loop: the agent, the operator at the 
 
 ## Operational Lessons
 
+- **Measure the load, not only the picture:** the worker ends a drawing run with `[hud] load: …` (processor time, bytes/s), and the tool puts it in the results as `load`. Compare a new drawing with the Sport Bar step under the same trace, and watch factory functions (speed readout, audio, menu) while it runs.
 - **Keep prompts concise:** One-line prompts or announcements (e.g., `"Next: <step>, <duration>, film HUD."`) and brief result summaries keep live sessions efficient.
 - **Always decode raw logs:** Run `python3 .claude/skills/hud-terminal/decode_log.py <LOG>` after every `--log` step rather than inferring from summary counts alone.
 - **Restore persistent terminal state:** `SetVisibility(h, 1)` (on handles `33`/`34`, `37`, `46` or text areas `0x1A`/`0x1B`) and pen state persist across process exit and iDrive restarts until the HUD/KOMBI sleeps. Always end grid or text tests with `--hide …` / `--text-hide`.

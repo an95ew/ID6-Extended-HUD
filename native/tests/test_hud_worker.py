@@ -120,8 +120,22 @@ def check_car_modes_without_dsi():
     assert r.returncode == 1 and "MOST open failed: -3" in r.stderr, r.stderr
     r = run("--draw-live")
     assert r.returncode == 2                     # --udp-port is required
+    r = run("--draw-parked", "--any-gear")
+    assert r.returncode == 2                     # --any-gear (hud-refresh Step 0b) only with --draw-live
+    r = run("--draw-live", "--udp-port", "42999", "--seconds", "1", "--any-gear")
+    assert r.returncode == 1 and "MOST open failed" in r.stderr, r.stderr   # parsed (last, no value); no DSI here
+    r = run("--draw-parked", "--scene", "band", "--seconds", "1")
+    assert r.returncode == 1 and "MOST open failed" in r.stderr, r.stderr   # the colour M band: parsed; no DSI here
+    r = run("--draw-parked", "--scene", "band", "--part-bytes", "438", "--seconds", "1")
+    assert r.returncode == 1 and "MOST open failed" in r.stderr, r.stderr
+    r = run("--draw-parked", "--scene", "band", "--part-bytes", "100", "--seconds", "1")
+    assert r.returncode == 2
     r = run("--palette", "1,2,3", "--dump")
     assert r.returncode == 2
+    r = run("--bitmap-card", "--bitmap-hdr", "0101", "--seconds", "1")
+    assert r.returncode == 2                     # the header is 4 bytes, 8 hex digits
+    r = run("--bitmap-card", "--bitmap-hdr", "01010100", "--canvas", "120x72", "--seconds", "1")
+    assert r.returncode == 1 and "MOST open failed" in r.stderr, r.stderr   # parsed; no DSI here
 
 
 def check_camera():
