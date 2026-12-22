@@ -5,7 +5,7 @@ description: Run a parked HUD/cluster diagnostic session on a BMW NBT Evo (iDriv
 
 # Parked Vehicle Test Session (HUD / KOMBI Terminal)
 
-Drive the entire session in a single agent loop: the agent, the operator at the vehicle, and `tools/hud_car_run.py`. Do not spawn subagents for live sessions — every write or draw step requires the operator's direct visual verification and explicit approval, and context handoffs lose session log state.
+Drive the entire session in a single agent loop: the agent, the operator at the vehicle, and `tools/hud_car_run.py`. Do not spawn subagents for live sessions — every write or draw step needs the operator's eyes on the car, and context handoffs lose session log state.
 
 **Reference test platform:** 2018 BMW F34 340i (B58, 8-speed automatic), NBT Evo (iDrive 6, firmware `NBTevo_X20511I`, split-node `hu-jacinto` / `hu-omap`), 6WB digital cluster with factory windscreen HUD.
 
@@ -32,7 +32,7 @@ Drive the entire session in a single agent loop: the agent, the operator at the 
 ## Execution Gate
 
 - **Read-only actions (no confirmation needed):** Evidence capture, node inventory, size probes (`readonly` steps in `hud_car_run.py`), laptop builds/tests, log inspection, `plan`, `report`, `note`, `set`, and read-only `ssh` commands (`ls`, `pidin`, `cat`). Execute and report concisely.
-- **Write or draw actions (explicit confirmation required):** `stage`, grids, swatches, draw steps, `cleanup`, and starting the engine. Give a concise 1–2 line summary of what will run, what to film (**cluster and HUD**), and the duration. Wait for an explicit "yes" before running `--confirmed run STEP`. One approval covers one step. `abort` never requires confirmation.
+- **Write or draw actions (approval required):** `stage`, grids, swatches, draw steps, `cleanup`, and starting the engine. Give a concise 1–2 line summary of what will run, what to film (**cluster and HUD**), and the duration. By default wait for an explicit "yes" before running `--confirmed run STEP`; one approval covers one step. If the operator has given standing approval for the plan's volatile steps (check local `.claude/rules/agent-loop.md`), announce the step, allow ~5 s, then run it. Standing approval never covers persistent writes or steps outside the plan. `abort` never requires confirmation.
 - **Stop on first anomaly:** Trigger `abort` on any non-zero exit code, `MOST open failed`, or parser error flags (`answers dropped`, `timeouts`, OpType `9`/`F`). "Accepted, but nothing visible" with clean flags is a valid experimental result: record it with `note` and proceed. Always inspect raw `rx` lines before drawing conclusions — never retry automatically and never issue a head-unit reboot command.
 - **Baseline before staging:** Run `A2` before `stage` so `/tmp` has a clean inventory baseline for `cleanup`.
 - **Single-sender & temporary staging only:** Never run two HUD senders concurrently. Do not write to `Plugins/`, reboot the head unit, or perform coding during a diagnostic run. Stage all test artifacts in `/tmp/hud-run`, which `cleanup` removes.
@@ -49,10 +49,10 @@ Drive the entire session in a single agent loop: the agent, the operator at the 
 
 ## Operational Lessons
 
-- **Keep prompts concise:** One-line confirmation prompts (e.g., `"Next: <step>, <duration>, film HUD. Proceed?"`) and brief result summaries keep live sessions efficient.
+- **Keep prompts concise:** One-line prompts or announcements (e.g., `"Next: <step>, <duration>, film HUD."`) and brief result summaries keep live sessions efficient.
 - **Always decode raw logs:** Run `python3 .claude/skills/hud-terminal/decode_log.py <LOG>` after every `--log` step rather than inferring from summary counts alone.
 - **Restore persistent terminal state:** `SetVisibility(h, 1)` (on handles `33`/`34`, `37`, `46` or text areas `0x1A`/`0x1B`) and pen state persist across process exit and iDrive restarts until the HUD/KOMBI sleeps. Always end grid or text tests with `--hide …` / `--text-hide`.
 - **Do not alter visual design to mask protocol issues:** Diagnose root causes from raw logs before modifying HUD layouts or palettes.
-- **Avoid colliding with installed ExtendedHUD:** Before running a manual HUD worker, have the operator uncheck **Sport Bar** and **Display Speed Camera Warning** in iDrive so no second sender is active (and avoid `slay` by binary name while the plugin is running).
+- **Avoid colliding with installed ExtendedHUD:** Before running a manual HUD worker, have the operator uncheck **Show Sport Bar** and **Show camera warning** in iDrive so no second sender is active (and avoid `slay` by binary name while the plugin is running).
 - **Handle SSH drops cleanly:** If the laptop's link-local address changes or iDrive restarts, re-establish the ControlMaster connection with keepalive and verify head-unit state before resuming.
 - **Related skills:** `hud-terminal` (protocol details), `extendedhud` (plugin internals), `deploy-plugins` (persistent plugin deployment), `dme-reads` (OBD/MOST engine telemetry), `update-speedcam-db` (speed-camera database updates).

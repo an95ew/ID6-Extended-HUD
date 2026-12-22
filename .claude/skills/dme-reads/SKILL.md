@@ -1,6 +1,6 @@
 ---
 name: dme-reads
-description: Read live engine telemetry (RPM, speed) from the DME via ExtendedHUD's read-only OBD collector (native/src/collector.c and native/src/diag_link.c, built as shift-deck-qnx): OBD 01 0C / 01 0D requests, HSFZ vs. MOST UDS tunnel fallback, diagnostic lease sharing, raw tracing, and UDP drive_frame packets. Use when troubleshooting missing engine telemetry or before adding any new ECU read.
+description: "Read live engine telemetry (RPM, speed) from the DME via ExtendedHUD's read-only OBD collector (native/src/collector.c and native/src/diag_link.c, built as shift-deck-qnx): OBD 01 0C / 01 0D requests, HSFZ vs. MOST UDS tunnel fallback, diagnostic lease sharing, raw tracing, and UDP drive_frame packets. Use when troubleshooting missing engine telemetry or before adding any new ECU read."
 ---
 
 # Read-Only Engine Telemetry (DME)

@@ -1,6 +1,6 @@
 ---
 name: hud-terminal
-description: Interface with the BMW 6WB cluster and factory windscreen HUD over MOST FBlock 0x82 (HUDTerminal: instances 82/00 cluster and 82/02 HUD, image/text handles, function IDs, OpType D replies, palette indices, visibility sequence, and persistent terminal state) via native/src/hud (hud_proto, hud_sender, hud_most, hud_worker). Use when changing HUD rendering, decoding a worker --log, or diagnosing blank displays, timeouts, strays, or overlay artifacts.
+description: "Interface with the BMW 6WB cluster and factory windscreen HUD over MOST FBlock 0x82 (HUDTerminal: instances 82/00 cluster and 82/02 HUD, image/text handles, function IDs, OpType D replies, palette indices, visibility sequence, and persistent terminal state) via native/src/hud (hud_proto, hud_sender, hud_most, hud_worker). Use when changing HUD rendering, decoding a worker --log, or diagnosing blank displays, timeouts, strays, or overlay artifacts."
 ---
 
 # MOST HUDTerminal Protocol (`FBlock 0x82`)

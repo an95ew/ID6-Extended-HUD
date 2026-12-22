@@ -29,12 +29,12 @@ Writing into `Plugins/` is the **only persistent modification** made to the head
 Copy the target head unit's framework libraries into the git-ignored `native/frameworks/` directory and record their SHA-256 digests locally:
 
 ```bash
-cd native && mkdir -p frameworks
+mkdir -p native/frameworks    # run everything here from the repo root
 for f in libAppFramework.A.so libCoreFramework.A.so; do
-  ssh root@169.254.199.99 "cat /net/hu-omap/fs/sda0/repository/istep/opt/hmi/ID5/lib/$f" > frameworks/$f
+  ssh root@169.254.199.99 "cat /net/hu-omap/fs/sda0/repository/istep/opt/hmi/ID5/lib/$f" > native/frameworks/$f
 done
-shasum -a 256 frameworks/*
-git check-ignore frameworks/libAppFramework.A.so    # must stay git-ignored
+shasum -a 256 native/frameworks/*
+git check-ignore native/frameworks/libAppFramework.A.so    # must stay git-ignored
 ```
 
 Always **rebuild against the target head unit's framework pair and verify every imported `bmw::` symbol** before deployment:
@@ -72,6 +72,7 @@ Save an after-listing (`ls -lR`), instruct the operator to perform an iDrive vol
 `HmiMain3D` memory-maps `libExtendedHUD.so`, and workers may be executing from disk. **Never overwrite binaries in place.** Upload to a `.new` filename, verify SHA-256 readback, and atomically rename:
 
 ```bash
+P=/net/hu-omap/fs/sda1/opt/hmi/data/ID5/Plugins    # set again in every shell call: variables do not carry over
 ssh root@169.254.199.99 "cat > $P/ExtendedHUD/libExtendedHUD.so.new" < native/out/libExtendedHUD.so
 [ "$(ssh root@169.254.199.99 "cat $P/ExtendedHUD/libExtendedHUD.so.new" | shasum -a 256)" = "$(shasum -a 256 < native/out/libExtendedHUD.so)" ] \
   && ssh root@169.254.199.99 "mv $P/ExtendedHUD/libExtendedHUD.so.new $P/ExtendedHUD/libExtendedHUD.so"
@@ -83,7 +84,7 @@ Library changes take effect on the next iDrive restart; worker changes take effe
 
 ## 4. Rollback
 
-- Remove ExtendedHUD only: `ssh root@169.254.199.99 "rm -rf $P/ExtendedHUD"`, followed by an iDrive knob restart.
+- Remove ExtendedHUD only: `ssh root@169.254.199.99 "rm -rf /net/hu-omap/fs/sda1/opt/hmi/data/ID5/Plugins/ExtendedHUD"`, followed by an iDrive knob restart.
 - Remove the `Plugins/` directory completely only if your pre-install listing confirmed `Plugins/` did not exist beforehand.
 - Even if `HmiMain3D` enters a restart loop, SSH on `hu-jacinto` remains reachable for rollback.
 

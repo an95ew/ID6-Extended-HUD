@@ -1,6 +1,6 @@
 ---
 name: extendedhud
-description: Modify, build, debug, or update the ExtendedHUD iDrive plugin (My Vehicle → ExtendedHUD) that renders the M-style Sport Bar and speed-camera warnings on the factory HUD: native/plugin/ExtendedHUD.xml + manifest, native/src/extended_hud.cpp (libExtendedHUD.so), native/src/hud/hud_app.[ch] (settings, worker argv, status), and the worker/collector processes. Use for menu changes, settings, status text, debugging a blank HUD, or preparing a build for deployment.
+description: "Modify, build, debug, or update the ExtendedHUD iDrive plugin (My Vehicle → ExtendedHUD) that renders the M-style Sport Bar and speed-camera warnings on the factory HUD: native/plugin/ExtendedHUD.xml + manifest, native/src/extended_hud.cpp (libExtendedHUD.so), native/src/hud/hud_app.[ch] (settings, worker argv, status), and the worker/collector processes. Use for menu changes, settings, status text, debugging a blank HUD, or preparing a build for deployment."
 ---
 
 # ExtendedHUD Plugin Architecture and Maintenance
@@ -34,7 +34,7 @@ HmiMain3D ── libExtendedHUD.so (menu shell, 1 s poll on HMI thread)
 
 ## Verification Pipeline
 
-Always run after any code, XML, or manifest edit:
+After a menu, manifest, or `hud_app` edit run `check_app.py`; after a C/C++ edit run the host tests. The last two need Docker and the car's framework files: run them once, when preparing a build for the car.
 
 ```bash
 python3 .claude/skills/extendedhud/check_app.py          # Verify XML ↔ manifest ↔ extended_hud.cpp ↔ hud_app agreement & unique IDs
@@ -51,7 +51,7 @@ sh .claude/skills/deploy-plugins/abi_check.sh out/libExtendedHUD.so
 - **Throughput:** Each frame uses ≤ 12 MOST calls (bar segments merged per color; one polygon per digit, since the HUD strokes polygon edges). `--pipeline` overlaps two frames with `in_flight=32` (~160 ms / ~6 fps on the reference head unit; `lag` is reported in stats). Measure frame rate without `--log`, as per-call `stderr` logging over SSH reduces throughput by ~30%.
 - **Driving mode gating:** `hud_live_mode` → `hud_scene_select` restricts Sport Bar to Sport/Sport+ unless **Always show Sport Bar** is enabled.
 - **Dependent menu items:** When Sport Bar is unchecked, `hud_app_toggle` ignores **Always show Sport Bar**, and the shell disables the checkbox via RHMI properties `1` (`ENABLED`, greys it out) and `2` (`SELECTABLE`). Similarly, **Orange camera warning** and **Warning distance** disable when camera warnings are unchecked. (Property `3` = `VISIBLE`.)
-- **Worker lifecycle:** Runs only while **Sport Bar** or **Display Speed Camera Warning** is enabled. Unchecking both sends `SIGTERM`, and the worker clears its HUD buffer on exit.
+- **Worker lifecycle:** Runs only while **Show Sport Bar** or **Show camera warning** is enabled. Unchecking both sends `SIGTERM`, and the worker clears its HUD buffer on exit.
 - **App information (state `103`):** Reads `HUD_APP_VERSION` / `HUD_APP_RELEASED` from `hud_app.h` (bump both per release) and `# country` / `# date` from `cameras.txt` on every refresh, so camera database updates appear immediately without rebuilding.
 - **Conflict guard:** Refuses to start if `HudTest` is installed (`hud_app_conflict`), preventing dual-sender HUD freezes.
 - **Staleness threshold:** Drive frames older than **2 s** (`HUD_DRIVE_STALE_MS`) are ignored (MOST OBD takes ~260 ms/read; CDS ~100 ms).

@@ -17,7 +17,7 @@ typedef struct {
     int blink_rpm;        /* menu: Shift point. The gear blinks from here (owner 2026-11-18: 6200..6600, default 6400) */
     int in_flight;        /* HUD calls awaiting an answer, 1..32 (the factory's 3); tuned on the car, no menu row */
     int merge_pts;        /* points per merged polygon, 0 = one per outline, -1 = the layout's; tuned on the car */
-    int cameras;          /* menu: Display Speed Camera Warning; needs cameras.txt and the GPS from CDS */
+    int cameras;          /* menu: Show camera warning; needs cameras.txt and the GPS from CDS */
     int cam_dist;         /* menu: Warning distance, metres before the camera (owner 2026-11-20: 300, 500, 800) */
     int cam_orange;       /* menu: Orange camera warning: the camera and its limit in orange (fill 5), else white */
     int red;              /* the HUD's red as a fill index, 0 = none known (owner 2026-11-19: gear blink, 6000+ zone, camera) */
