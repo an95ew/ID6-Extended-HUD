@@ -42,7 +42,7 @@ The palette limits polygons only. `ImageAddBitmap` carries a run-length coded pi
 | Size of one call | Up to 1,800 B as built (`--part-bytes N` for less); the largest call the vehicle has taken is 238 B | `[inferred]` |
 | Rate | Other cars: about 2–3 pictures/s; unmeasured here | `[inferred]` |
 
-**M band (`--scene band`, `hud_band.c`)**: a colour rev band after the M cars' HUD: thin rail with notches, a separate fill with a red tip, yellow then red zone, gear and SPORT/SPORT+. It is a worker option for tests; the app never passes it. Its load is capped at 10 KB/s and 4 pictures/s (`HUD_BAND_BYTES_PER_S`, `HUD_BAND_GAP_MS`), because the head unit and the MOST bus are shared with every other function of the car.
+**M band (`--scene band`, `hud_band.c`)**: a colour rev band after the M cars' HUD: thin rail with notches, a separate fill with a red tip, yellow then red zone, gear and SPORT/SPORT+. It is a worker option for tests; the app never passes it. A new picture replaces everything on its surface, so the still artwork (`39`, `44`) and the moving fill (`40`, `45`) are separate surfaces, all visible at once; a rev change sends about 0.5 KB on the level part, about 1.2 KB on the foot. Its load is capped at 10 KB/s on average and 10 pictures/s (`HUD_BAND_BYTES_PER_S`, `HUD_BAND_GAP_MS`), because the head unit and the MOST bus are shared with every other function of the car.
 
 ## Throughput and Protocol Limits
 

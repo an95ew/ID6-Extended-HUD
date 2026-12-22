@@ -1,7 +1,9 @@
-/* The M band: a bent rev band 0..8, the gear and the driving mode, in real RGB (ImageAddBitmap 0xC05), after the original M band of
- * iDriveDeck's HUD-Deck / nbtevo-hud-sport (MIT). Two picture surfaces of 82/02, both in frame 38 (the terminal's TF12):
- * 39/40 (250x31) carries the flat band and its numbers, 44/45 (184x89) moved 66 px left carries the band's foot, the gear and
- * the mode. A surface goes out only when its picture changed, so a normal frame is one picture. Pure code: no I/O, no clocks.
+/* The M band: a bent rev band 0..8, the gear and the driving mode, in real RGB (ImageAddBitmap 0xC05), after the M cars' HUD.
+ * Four picture surfaces of 82/02, all in frame 38 (the terminal's TF12) and all visible at once:
+ *   39 the band's still artwork, 40 its moving fill (250x31, the level part);
+ *   44 the foot, the numbers, the gear and the mode, 45 the foot's fill (184x89, moved 66 px left).
+ * A new picture replaces the old one on its surface, so the revs cost only the small fill; the artwork goes out when the gear, the
+ * mode or the shift colour changes. Pure code: no I/O, no clocks.
  * Proven in the emulated 6WB (BO03), not on the car yet: .claude/stories/hud-polish/idrivedeck-bitmap.md. */
 #ifndef HUD_BAND_H
 #define HUD_BAND_H
@@ -15,11 +17,12 @@ enum {
     HUD_BAND_LOW_W = 184, HUD_BAND_LOW_H = 89, HUD_BAND_LOW_Y = 27,   /* design rows 27..115 */
     HUD_BAND_LOW_DX = -66,   /* 44/45 sit 66 px right of 39/40 */
     HUD_BAND_BYTES = 5400,        /* the most one picture may take (seen: 4432) */
-    HUD_BAND_PARTS = 14, HUD_BAND_SLOTS = 3, HUD_BAND_PART_MIN = 400,
-    /* The MOST pipe and the head unit are shared with everything else in the car: at most 4 pictures a second for the revs, and
-       after any picture the revs wait until its bytes are paid off at this rate. [inferred] 10 KB/s: about half of the 15-20
-       KB/s another 6WB car reached (7 KB in 360-490 ms); ours is unmeasured. A new gear, mode or shift colour may go EVENT_MS earlier. Loads: skill system-limits, band_replay.c. */
-    HUD_BAND_GAP_MS = 250, HUD_BAND_BYTES_PER_S = 10000, HUD_BAND_EVENT_MS = 500
+    HUD_BAND_PARTS = 14, HUD_BAND_SLOTS = 4, HUD_BAND_PART_MIN = 400,
+    /* The MOST pipe and the head unit are shared with everything else in the car: 10 pictures a second at most (the revs come 10
+       times a second), and 10 KB/s on average. [inferred] about half of the 15-20 KB/s another 6WB car reached (7 KB in 360-490
+       ms); ours is unmeasured. Every byte sent is a debt paid off at that rate; the revs stop while it is above REVS_MS, a new
+       gear, mode or shift colour above EVENT_MS. Loads: skill system-limits, band_replay.c. */
+    HUD_BAND_GAP_MS = 100, HUD_BAND_BYTES_PER_S = 10000, HUD_BAND_REVS_MS = 500, HUD_BAND_EVENT_MS = 800
 };
 
 /* rpm where each zone starts. Stock B58 figures until a log of this car (story hud-polish). shift: all red from here. */
@@ -28,23 +31,24 @@ typedef struct { int rpm, gear; hud_drive_mode mode; } hud_band_values;   /* gea
 
 typedef struct {
     int have, left, hot, gear, mode;                   /* what is on the HUD now */
-    uint32_t free_ms;                                  /* the revs may send again from here */
-    int shown[2], up[2], slot[2];                      /* per surface pair: buffer in front, brought up yet, next send buffer */
-    int len[2];                                        /* bytes of the picture last sent, to skip an equal one */
+    uint32_t paid_ms, sent_ms;                         /* the debt is paid off here; the last picture went out */
     int part;                                          /* bytes a call carries at most, header included; 0 = HUD_MAX_BITMAP */
-    uint8_t last[2][HUD_BAND_BYTES];
-    uint8_t out[2][HUD_BAND_SLOTS][HUD_BAND_PARTS][HUD_MAX_BITMAP];   /* calls point here until they are sent */
+    int up[4], slot[4], len[4];                        /* per surface: brought up yet, next send buffer, bytes last sent */
+    uint8_t last[4][HUD_BAND_BYTES];                   /* the picture last sent, to skip an equal one */
+    uint8_t out[4][HUD_BAND_SLOTS][HUD_BAND_BYTES + 10 * HUD_BAND_PARTS];   /* calls point here until they are sent */
 } hud_band;
 
 void hud_band_zones_default(hud_band_zones *z);
 void hud_band_init(hud_band *d);
 /* Draws one half (0 top, 1 low) as 0xAARRGGBB, w x h of its surface; black is transparent. */
 void hud_band_draw(int half, const hud_band_zones *z, const hud_band_values *v, uint32_t *px);
+/* One surface's picture: layer 0 the still artwork, 1 the fill alone. The fill over the artwork is hud_band_draw's picture. */
+void hud_band_layer(int half, int layer, const hud_band_zones *z, const hud_band_values *v, uint32_t *px);
 /* Adds the calls that bring the HUD to v: 0 when nothing changed or it is not time yet, -1 when a picture does not fit (batch unchanged). */
 int hud_band_frame(hud_batch *b, hud_band *d, const hud_band_zones *z, const hud_band_values *v, uint32_t now_ms);
 /* After an error or a timeout: the next frame sends everything again. */
 void hud_band_forget(hud_band *d);
-/* Hides frame 38 and both pairs and empties them. */
+/* Hides frame 38 and the four surfaces and empties them. */
 int hud_band_clear(hud_batch *b, hud_band *d);
 
 #endif

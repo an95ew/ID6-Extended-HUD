@@ -56,12 +56,15 @@ Calibration: the replay's 2.8 frames/s matches run 9's 2171 batches within ~15 %
 **Colour pictures** (M band, `hud_band.c`): use `band_replay.c` (same build line plus `hud_band.c`): `band_replay RTT TRACE [PART]`. Run 9's
 drive, 2026-12-22:
 
-| | Sport Bar | M band as first built | M band now |
+| | Sport Bar | M band, whole pictures | M band now (artwork and fill apart) |
 |---|---|---|---|
-| Average | 1.3 KB/s, 30 calls/s | 11.5 KB/s, 12 calls/s | **3.2 KB/s, 3.3 calls/s** |
-| Worst second | – | 32.6 KB | **13.7 KB** |
-| Non-stop full-throttle trace (emulator) | 6.5 KB/s | 21 KB/s | **9.8 KB/s, ~2 pictures/s** |
-| Drawing one picture (Mac) | – | 7.8 ms | **0.12 ms** |
+| Run 9's drive | 2.8 frames/s, 1.3 KB/s | 2.6/s, 11.5 KB/s | **2.7/s, 3.5 KB/s, 3.4 calls/s** |
+| Its worst second | – | 32.6 KB | **13.8 KB** |
+| Hard drive through the gears (model) | – | – | **6.0/s, 8.8 KB/s**; worst second 20 KB |
+| Non-stop pull (emulator) | 6.5 KB/s | 21 KB/s | **10.4 KB/s** |
+| Drawing one picture (Mac) | – | 7.8 ms | **~0.1 ms** |
+
+What made it light: a new picture replaces the whole surface, so still artwork sits on one surface of a pair and the moving part on the other.
 
 The band is held to 10 KB/s (`HUD_BAND_BYTES_PER_S`) **[inferred]**: about half of what another 6WB car reached (7 KB in 360-490 ms). Our car's
 byte limit is unmeasured; until then don't raise it. Bytes, not calls, are what pictures cost.

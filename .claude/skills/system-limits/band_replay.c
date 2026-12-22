@@ -3,7 +3,7 @@
  *   band_replay RTT TRACE [PART]     (the rate limits are the build's: HUD_BAND_GAP_MS, HUD_BAND_BYTES_PER_S)
  *     RTT   ms per call answer (polygons on the car: ~250; pictures on other cars: 320-490; ours unknown)
  *     PART  bytes a call carries at most (--part-bytes)
- * The gear and the mode stay fixed. Drawing time is this computer's, not the head unit's. */
+ * TRACE: "ms rpm [gear]" lines; without a gear it stays in 3rd. Drawing time is this computer's, not the head unit's. */
 #include "hud_band.h"
 #include "hud_scene.h"
 #include "hud_sender.h"
@@ -37,6 +37,8 @@ int main(int argc, char **argv)
 {
     static uint32_t T[MAX_SAMPLES];
     static double R[MAX_SAMPLES];
+    static int G[MAX_SAMPLES];
+    char line[128];
     static hud_band d;
     static hud_batch b;
     hud_band_zones z; hud_sender s; hud_anim a;
@@ -48,7 +50,10 @@ int main(int argc, char **argv)
     FILE *f;
     if (argc < 3 || !(f = fopen(argv[2], "r"))) { fputs("usage: band_replay RTT TRACE [PART]\n", stderr); return 2; }
     rtt = atoi(argv[1]);
-    while (n < MAX_SAMPLES && fscanf(f, "%u %lf", &T[n], &R[n]) == 2) n++;
+    while (n < MAX_SAMPLES && fgets(line, sizeof line, f)) {
+        G[n] = 3;
+        if (sscanf(line, "%u %lf %d", &T[n], &R[n], &G[n]) >= 2) n++;
+    }
     fclose(f);
     if (n < 2) return 2;
     hud_band_zones_default(&z);
@@ -62,6 +67,7 @@ int main(int argc, char **argv)
         hud_band_values v = { 0, 3, HUD_MODE_SPORT };
         int j;
         while (i < n && T[i] <= now) raw = R[i++];
+        v.gear = i ? G[i - 1] : 3;
         if (raw < 500) continue;
         active += 10;
         if (now - sec >= 1000) {
