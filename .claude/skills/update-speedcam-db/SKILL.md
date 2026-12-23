@@ -1,6 +1,6 @@
 ---
 name: update-speedcam-db
-description: Refresh or build ExtendedHUD's speed-camera database (cameras.txt) for a single country using tools/cameras_sources.json (e.g., Ukraine: Patrol Police table + OpenStreetMap directions; United Kingdom: OpenStreetMap), verify output quality, and optionally deploy cameras.txt to a target vehicle. Independent of app releases. Use when updating or rebuilding the camera database, adding a new country, or when iDrive App information shows an outdated data date.
+description: "Refresh or build ExtendedHUD's speed-camera database (cameras.txt) for a single country using tools/cameras_sources.json (e.g., Ukraine: Patrol Police table + OpenStreetMap directions; United Kingdom: OpenStreetMap), verify output quality, and optionally deploy cameras.txt to a target vehicle. Independent of app releases. Use when updating or rebuilding the camera database, adding a new country, or when iDrive App information shows an outdated data date."
 ---
 
 # Update the Speed-Camera Database
@@ -68,7 +68,7 @@ ssh root@<HEAD_IP> "cat > $D/cameras.txt.new" < <SCRATCH>/cameras.txt
   && ssh root@<HEAD_IP> "mv $D/cameras.txt.new $D/cameras.txt"                       # Atomic swap after SHA-256 match
 ```
 
-The worker loads `cameras.txt` at startup. Have the user uncheck and re-check **Display Speed Camera Warning** (or restart iDrive), then inspect **App information** to confirm the updated country and date. To roll back, restore `<SCRATCH>/cameras-before.txt` using the same readback-and-swap sequence.
+The worker loads `cameras.txt` at startup. Have the user uncheck and re-check **Show camera warning** (or restart iDrive), then inspect **App information** to confirm the updated country and date. To roll back, restore `<SCRATCH>/cameras-before.txt` using the same readback-and-swap sequence.
 
 ## Adding a New Country
 

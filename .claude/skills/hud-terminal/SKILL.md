@@ -1,6 +1,6 @@
 ---
 name: hud-terminal
-description: Interface with the BMW 6WB cluster and factory windscreen HUD over MOST FBlock 0x82 (HUDTerminal: instances 82/00 cluster and 82/02 HUD, image/text handles, function IDs, OpType D replies, palette indices, visibility sequence, and persistent terminal state) via native/src/hud (hud_proto, hud_sender, hud_most, hud_worker). Use when changing HUD rendering, decoding a worker --log, or diagnosing blank displays, timeouts, strays, or overlay artifacts.
+description: "Interface with the BMW 6WB cluster and factory windscreen HUD over MOST FBlock 0x82 (HUDTerminal: instances 82/00 cluster and 82/02 HUD, image/text handles, function IDs, OpType D replies, palette indices, visibility sequence, and persistent terminal state) via native/src/hud (hud_proto, hud_sender, hud_most, hud_worker). Use when changing HUD rendering, decoding a worker --log, or diagnosing blank displays, timeouts, strays, or overlay artifacts."
 ---
 
 # MOST HUDTerminal Protocol (`FBlock 0x82`)
@@ -17,7 +17,7 @@ Tags: **`[verified]`** observed on the reference vehicle; **`[static]`** from fi
 | Call encoding & validation | `native/src/hud/hud_proto.[ch]` | Encoders per FktID (`hud_polygon`, `hud_set_visibility`, …); `hud_call_valid` enforces terminal limits |
 | Windowed / pipelined sender | `native/src/hud/hud_sender.[ch]` | Matches replies by `(fkt, handle)`; supports up to 32 in-flight calls and frame pipelining; 1,500 ms per-call timeout |
 | MOST/DSI transport | `native/src/hud/hud_most.c`, `native/src/most/` | Connects to `DSYSMOSTServer` via `libsys_dsi_colibry*.so` (`dlopen` at runtime) |
-| Scene & geometry | `hud_strip.c` (Sport Bar), `hud_cam.c` (speed cameras), `hud_scene.c` (`feature/nav` adds `hud_nav.c`, `hud_text.c`) | Pure C rendering logic, host-tested |
+| Scene & geometry | `hud_strip.c` (Sport Bar), `hud_cam.c` (speed cameras), `hud_band.c` (colour M band, what the app shows since 0.0.3), `hud_scene.c` (`feature/nav` adds `hud_nav.c`, `hud_text.c`) | Pure C rendering logic, host-tested |
 | Worker binary | `native/src/hud/hud_worker.c` → `hud-sportbar-qnx` | Probes, grids, palette swatches, parked/live rendering; `--log` prints every `tx`/`rx` |
 | Log analyzer | `.claude/skills/hud-terminal/decode_log.py` | Summarizes calls sent, OpTypes received, unmatched replies, errors, and timeouts |
 
@@ -40,12 +40,21 @@ hud-sportbar-qnx ──DSI──▶ DSYSMOSTServer (hu-jacinto) ──MOST──
 | `23` (`0x17`) | 250×116 | Navigation container: **`SetVisibility(0x17, 1)` is mandatory** before graphics appear; persists until sleep |
 | `26`/`27` (`0x1A`/`0x1B`) | Text areas | `TextareaSetText` + `SetVisibility` renders factory-font street/distance text (Latin & Cyrillic) `[verified]` |
 | `33`/`34`, `37`, `46` | 120×72 | Accepted, overlap `31`/`32`. **Always keep hidden** (see persistent state below) |
-| `19`/`20`, `44`/`45` | — | Accepted, render no visible output |
+| `24`/`25`, `39`/`40`, `44`/`45` | 250×27, 250×31, 184×89 | **Colour pictures** (`ImageAddBitmap 0xC05`), in frame `23` for `24`/`25` and frame `38` for the others `[verified]`. Polygons there show nothing `[verified]` for `44`/`45` |
+| `19`/`20` | 250×116 | Accepted, never visible: polygons `[verified]`, pictures `[static]` |
 
 Standard frame sequence: `ImageRemoveAllItems` on back buffer → set fill palette index → submit polygons (kind `2`/`3`, 1..99 vertices, concave polygons supported) → `SetVisibility(new, 1)` + `SwitchVisibility(old, new)`.
 Shipped HUD flags: `--most-inst 2 --handles 31,32 --canvas 120x72 --container 23 --layout split --palette 3,4,3,4,3,4,4 --shift-colour 4 --backs fill --flash-ms 0 --pipeline`.
 
-**Palette indices (`ImageSetFillColor 0x21B`, 1-byte index, not RGB):** `2`/`4`/`6` = white, `3` = dim grey, `5`/`8`/`11` = orange shades; `0`, `1`, `7`, `9`, `10`, `12+` draw nothing. No red, yellow, or blue exists. At night, the HUD automatically tints white toward orange. See `docs/HUD-DESIGN.md` for full Sport Bar design rules.
+**Palette indices (`ImageSetFillColor 0x21B`, 1-byte index, not RGB):** `2`/`4`/`6` = white, `3` = dim grey, `5`/`8`/`11` = orange shades; `0`, `1`, `7`, `9`, `10`, `12+` draw nothing. No red, yellow, or blue exists **for polygons**; pictures (`0xC05`) carry real RGB. At night, the HUD automatically tints white toward orange. See `docs/HUD-DESIGN.md` for full Sport Bar design rules.
+
+## Colour Pictures (`0xC05`)
+
+- Builders: `hud_rle32`, `hud_bitmap_part`, `hud_bitmap_test_card` (`hud_proto.c`); scene: `hud_band.c` (M band, worker `--scene band`, what the app starts since 0.0.3). Format and surfaces: `docs/HUD-DESIGN.md` § Colour Pictures.
+- ResultAck `D` means accepted, **not visible**: the surface and its frame decide. ErrorAck `06 04` = wrong header byte (`--bitmap-hdr`), `0C 01` = call too long (`--part-bytes 438`).
+- A new picture replaces everything on its surface (no patching) `[static]`, also a small one of type `0x81` (`[w u16][h u16]` before the pixels, placed by x/y): send only the drawn part `[static]` (emulated firmware); both surfaces of a pair can be visible at once, so keep still artwork on one and the moving part on the other.
+- Artwork costs ~5.2 KB once, the M band's moving bar 0.1–0.7 KB, a Sport Bar frame ~0.4 KB. Keep the band's byte budget (`HUD_BAND_BYTES_PER_S`) and price changes with skill `system-limits`.
+- `hud_call.big` points at the caller's buffer until the call is sent: keep a ring of buffers.
 
 ## Persistent Terminal State
 

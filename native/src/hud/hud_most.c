@@ -146,7 +146,7 @@ enum hud_most_rc hud_most_open(int timeout_ms)
 int hud_most_send(void *u, const hud_call *c)
 {
     (void)u;
-    return dsi_send_fn(HUD_FBLOCK, g_inst, c->fkt, HUD_OPTYPE, c->p, c->len);
+    return dsi_send_fn(HUD_FBLOCK, g_inst, c->fkt, HUD_OPTYPE, hud_call_bytes(c), c->len);
 }
 
 int hud_most_poll(hud_answer *out, int max)

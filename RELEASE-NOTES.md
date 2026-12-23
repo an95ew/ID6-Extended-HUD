@@ -5,6 +5,49 @@ MAJOR once the app is stable on more than one car. The version shows in iDrive u
 (`HUD_APP_VERSION` / `HUD_APP_RELEASED` in `native/src/hud/hud_app.h`). The camera list has its own date and is updated without
 a release.
 
+## Unreleased
+
+**Sport Bar**
+- Smaller pictures with the same look: the band trails the engine by about 0.2 s instead of 0.3 s (replay of real drives), with about a
+  third less data on the MOST bus on a normal drive. Tested on the desk and on the emulated display firmware, not yet on the car.
+
+## 0.0.3 (2026-12-23)
+
+**Sport Bar**
+- New look: a colour rev band from 0 to 8,000 rpm in the style of BMW's current M cars, with the gear under it. It replaces the white
+  12-segment bar and the number of revs.
+- Shift lights above the band: yellow from 700 rpm before the Shift point, red from it, all red and flashing over the limit. The gear no
+  longer blinks; the menu line now reads "Red lights from 6,400 RPM".
+
+**Speed-camera warning**
+- Drawn in colour beside the gear, in the same place with and without the band. The camera is red; tick **Orange camera warning** for orange.
+
+**Known limits**
+- The band trails the engine a little: about 0.25 s typically and 0.4 s when the head unit is busy (measured on the reference car).
+- Driven on the reference car up to 2,900 rpm without errors; the shift lights are not yet checked on the road.
+- The warning is not yet checked by driving past a camera.
+
+## 0.0.2 (2026-11-21)
+
+Fixes from the first drive with GPS logging and a code review. Installed and checked on the reference car.
+
+**Speed-camera warning**
+- The warning now ends when the GPS goes quiet (a tunnel). Before, the last position was repeated and the warning stayed at its
+  last distance.
+- No more warnings for cameras on a parallel road: a camera must be within 60 m of your line of travel to warn. Once shown, it
+  stays through the car's one-second GPS jumps (up to ~77 m sideways). The camera nearest to your road wins.
+- The heading direction from the car is now confirmed on a drive (counter-clockwise from the car, flipped in the plugin).
+- Broken lines (`nan`, `inf`) in `cameras.txt` are skipped.
+
+**Plugin**
+- A very short iDrive session (off within ~35 s of start) no longer turns the car data off for good (no gear, revs or GPS
+  afterwards).
+- First start after install writes the settings file, so the HUD matches the menu (**Always show Sport Bar** was on in the
+  menu but off on the HUD).
+
+**Known limits**
+- The warning itself (ahead, oncoming silent, parallel road ignored) is not yet checked by driving past a camera.
+
 ## 0.0.1 (2026-11-20)
 
 First release. Installed and checked on the reference car (F34 340i, NBT Evo `NBTevo_X20511I`, 6WB cluster, factory HUD).

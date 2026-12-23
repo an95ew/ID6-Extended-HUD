@@ -38,5 +38,8 @@ hud_drive_mode hud_live_mode(const hud_live *l, uint32_t now_ms);
 /* Owner 2026-11-18: the Sport Bar only with the engine running (rpm > 0, fresh) and the gearbox in D, S or M (a mapped gear
    1..9). Otherwise the scene becomes NONE: engine off, P, N, R, an unmapped gearbox value, no fresh data. */
 hud_scene hud_live_gate(hud_scene scene, int rpm, int gear);
+/* The worker's --any-gear (car tests only, never in the app's argv): the same, without the gearbox check, so revs blipped
+   in P show (story hud-refresh, Step 0b: film the HUD against the rev needle). The engine must still be running. */
+hud_scene hud_live_gate_any_gear(hud_scene scene, int rpm);
 
 #endif

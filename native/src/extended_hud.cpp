@@ -141,7 +141,7 @@ class ExtendedHUD : public bmw::PluginApp {
         // off it. Car 2026-11-18: 2 alone made it unselectable but not grey.
         setProperty(kAlwaysComponent, 1u, bmw::Parcel(set_.sport_bar != 0));
         setProperty(kAlwaysComponent, 2u, bmw::Parcel(set_.sport_bar != 0));
-        // the camera's colour and distance, the same way under Display Speed Camera Warning
+        // the camera's colour and distance, the same way under Show camera warning
         setProperty(kCamOrangeComponent, 1u, bmw::Parcel(set_.cameras != 0));
         setProperty(kCamOrangeComponent, 2u, bmw::Parcel(set_.cameras != 0));
         setProperty(kCamDistComponent, 1u, bmw::Parcel(set_.cameras != 0));

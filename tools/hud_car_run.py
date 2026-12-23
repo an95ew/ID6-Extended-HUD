@@ -159,13 +159,79 @@ STEPS = {
                 ["--draw-parked", "--trace", "pull", "--shift-hold", "2500", "--layout", "split", "--flash-ms", "0", "--palette", "3,4,3,4,3,4,4", "--shift-colour", "4", "--backs", "fill", "--in-flight", "32", "--pipeline", "--seconds", "40"], 40,
                 "Video: the top zone red when lit, the gear red while it blinks past 6400, all else as today?",
                 ("handles", "canvas", "red")),
+    # hud-refresh Step 0 (stories/hud-refresh/plan-smoothness.md): how many frames the HUD really shows, and the real delay.
+    # Untick Sport Bar and the camera warning in iDrive first (one sender only); 240 fps slow-motion video for both.
+    "S0a": Step("smoothness baseline: today's pipelined bar on a synthetic pull, 40 s", "ours",
+                ["--draw-parked", "--trace", "pull", "--shift-hold", "2500", "--layout", "split", "--flash-ms", "0",
+                 "--palette", "3,4,3,4,3,4,4", "--shift-colour", "4", "--backs", "fill", "--in-flight", "32", "--pipeline",
+                 "--log", "--seconds", "40"], 40,
+                "240 fps slow motion of the HUD, the whole 40 s. Any flicker, blank or half-drawn frame?", ("handles", "canvas")),
+    "S0b": Step("real revs in P (--any-gear, test only): blip, film the HUD with the rev needle, 60 s", "ours",
+                ["--draw-live", "--udp-port", "42873", "--any-gear", "--layout", "split", "--flash-ms", "0",
+                 "--palette", "3,4,3,4,3,4,4", "--shift-colour", "4", "--backs", "fill", "--most-inst", "2",
+                 "--container", "23", "--in-flight", "32", "--pipeline", "--seconds", "60"], 60,
+                "Engine running, P, handbrake on, SPORT selected. 240 fps slow motion with the HUD and the cluster rev needle"
+                " both in frame; 4-5 sharp blips to ~3000, a few seconds apart.", ("handles", "canvas")),
+    # Colour via ImageAddBitmap 0xC05 (car-run-10-plan.md in stories/hud-polish): 6 RGB colours on the surfaces that take pictures on
+    # other cars, not on 31/32 (polygons only). The worker shows the card only if it was taken, then hides and clears it.
+    # Surfaces and frames as the emulated 6WB showed them (2026-12-22): 24/25 in frame 23; 39/40 and 44/45 in frame 38. 19/20 is out:
+    # it belongs to the CIC layout, which stays off with an NBT. Untick Sport Bar and the camera first. C5c/C5d use `set bmphdr` when C5b was the one that worked.
+    "C5a": Step("colour card on 24/25 (250x27, road-icon surface), 6WB header 01010001, 20 s", "ours",
+                ["--bitmap-card", "--most-inst", "2", "--handles", "24,25", "--canvas", "250x27", "--container", "23", "--bitmap-hdr", "01010001",
+                 "--log", "--seconds", "20"], 20,
+                "Photo of the HUD: bars red, yellow, green, blue, white, orange from the left?"),
+    "C5b": Step("as C5a with header 01010101, only if C5a was refused", "ours",
+                ["--bitmap-card", "--most-inst", "2", "--handles", "24,25", "--canvas", "250x27", "--container", "23", "--bitmap-hdr", "01010101",
+                 "--log", "--seconds", "20"], 20,
+                "Photo of the HUD: the six colour bars?"),
+    "C5c": Step("colour card on 39/40 (250x31) in frame 38, the M band's upper surface, 20 s", "ours",
+                ["--bitmap-card", "--most-inst", "2", "--handles", "39,40", "--canvas", "250x31", "--container", "38",
+                 "--log", "--seconds", "20"], 20,
+                "Photo of the HUD: the six colour bars from the left? Is the factory speed still there?"),
+    "C5d": Step("colour card on 44/45 (184x89) in frame 38, 20 s", "ours",
+                ["--bitmap-card", "--most-inst", "2", "--handles", "44,45", "--canvas", "184x89", "--container", "38",
+                 "--log", "--seconds", "20"], 20,
+                "Photo of the HUD: the six colour stripes?"),
+    "C5e": Step("the M band in colour, simulated revs, only if C5c and C5d showed colour, 10 s, logged", "ours",
+                ["--draw-parked", "--pipeline", "--in-flight", "8", "--scene", "band", "--most-inst", "2", "--trace", "pull", "--log", "--seconds", "10"],
+                10, "Photo of the HUD: band, numbers, gear and SPORT in place?"),
+    # Refused as too long (rx C05 op 9/F .. 0C 01)? `set partbytes 438`, then C5e again: the size the 6WA cars send.
+    "C5f": Step("the same without the log, for its real speed, only after a clean C5e, 30 s", "ours",
+                ["--draw-parked", "--pipeline", "--in-flight", "8", "--scene", "band", "--most-inst", "2", "--trace", "pull", "--seconds", "30"],
+                30, "Video of the HUD, 30 s: how smooth is it?"),
+    # What the band costs is only worth something next to what the installed bar costs, same revs, same 30 s.
+    "C5g": Step("today's Sport Bar, same simulated revs, to compare the load with C5f, 30 s", "ours",
+                ["--draw-parked", "--pipeline", "--most-inst", "2", "--handles", "31,32", "--canvas", "120x72", "--container", "23", "--in-flight", "32",
+                 "--layout", "split", "--palette", "3,4,3,4,3,4,4", "--shift-colour", "4", "--backs", "fill", "--flash-ms", "0",
+                 "--trace", "pull", "--seconds", "30"],
+                30, "Nothing to film: this one measures."),
+    # Car run 11: the band in the G80 look, and how smooth it can get. Same look, revs and byte budget on every level; only the number of pictures
+    # under way grows.
+    "C6a": Step("the G80-look M band, level 1, first time with cut pictures and both frames, 10 s, logged", "ours",
+                ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "1", "--most-inst", "2", "--trace", "pull", "--log", "--seconds", "10"],
+                10, "Photo of the HUD: bar, gear and the lights above it in the right place, nothing right of the gear, no leftovers?"),
+    "C6b": Step("level 1 (2 pictures under way), only after a clean C6a, 30 s", "ours",
+                ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "1", "--most-inst", "2", "--trace", "pull", "--seconds", "30"],
+                30, "Video of the HUD, 30 s. Music, iDrive menu and factory speed as usual?"),
+    "C6c": Step("level 2 (3 under way), only after a clean C6b, 30 s", "ours",
+                ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "2", "--most-inst", "2", "--trace", "pull", "--seconds", "30"],
+                30, "Video of the HUD, 30 s. Music, iDrive menu and factory speed as usual?"),
+    "C6d": Step("level 3 (5 under way), only after a clean C6c, 30 s", "ours",
+                ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "3", "--most-inst", "2", "--trace", "pull", "--seconds", "30"],
+                30, "Video of the HUD, 30 s. Music, iDrive menu and factory speed as usual?"),
+    "C7a": Step("camera warning at level 2: a scripted pass alone, then with the band, 30 s", "ours",
+                ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "2", "--cam-demo", "--most-inst", "2", "--trace", "pull", "--seconds", "30"],
+                30, "Video of the HUD, 30 s. Camera and sign whole, in the right place, gone at the end?"),
 }
+PICTURE_HANDLES = "38,24,25,39,40,44,45"
 SETTABLE = {
     "palette": re.compile(r"(default|\d{1,3}(,\d{1,3}){6})"),
     "canvas": re.compile(r"\d{2,4}x\d{2,4}"),
     "handles": re.compile(r"\d{1,3},\d{1,3}"),
     "inst": re.compile(r"\d{1,2}"),
     "container": re.compile(r"\d{1,3}"),
+    "bmphdr": re.compile(r"[0-9a-fA-F]{8}"),   # the ImageAddBitmap header that was taken (C5a/C5b)
+    "partbytes": re.compile(r"4\d\d|[5-9]\d\d|1[0-7]\d\d|1800"),   # the longest picture call the car took (C5e)
     "red": re.compile(r"\d{1,3}"),   # the fill index that showed red (P1)
 }
 
@@ -193,7 +259,11 @@ def worker_args(step, state):
         args += ["--most-inst", state["inst"]]
     if state.get("handles") and "--handles" not in args:   # run 4 grids name their own pair
         args += ["--handles", state["handles"]]
-    if state.get("canvas") and "--probe-sizes" not in args:
+    if "--bitmap-card" in args and state.get("bmphdr") and "--bitmap-hdr" not in args:
+        args += ["--bitmap-hdr", state["bmphdr"]]
+    if "band" in args and state.get("partbytes"):
+        args += ["--part-bytes", state["partbytes"]]
+    if state.get("canvas") and "--probe-sizes" not in args and "--canvas" not in args:
         args += ["--canvas", state["canvas"]]
     # Grid steps say it themselves (R4 with, R5 without); swatches and draws need it on 82/02 (run 2).
     if state.get("container") and "--container" not in args and ("--draw-parked" in args or "--swatches" in args):
@@ -237,6 +307,12 @@ def parse_log(text):
     if stats:
         e, t, last, mx = stats[-1]
         found["stats"] = f"errors {e}, timeouts {t}, batch {last} ms (max {mx})"
+        done = re.findall(r"\[hud\] rpm .*?batches \d+ done (\d+)", text)
+        if done:
+            found["frames"] = f"{done[-1]} pictures or frames answered"
+    load = re.search(r"\[hud\] load: .*?([\d.]+% of one core), \d+ payload bytes = (\d+ B/s)", text)
+    if load:
+        found["load"] = f"{load.group(1)}, {load.group(2)}"
     # Car run 6: --log stamps tx/rx with t=ms. Each answer pairs with the oldest unanswered call of its function and
     # handle; the spread says whether a wider window keeps the per-call time (latency-bound) or stretches it.
     rtts, waiting = [], {}
@@ -261,6 +337,8 @@ def parse_log(text):
         flags.append("answers dropped")
     if any(int(t) for t in re.findall(r"\[hud\] .*?(\d+) timeouts", text)):
         flags.append("timeouts")
+    if stats and (int(stats[-1][0]) or int(stats[-1][1])):   # the drawing modes' status line has its own word order
+        flags.append("errors or timeouts")
     if flags:
         found["flags"] = flags
     m = re.search(r"\[car-run\] rc=(\d+)", text)
@@ -453,6 +531,9 @@ class Session:
             self.out("  FILM: " + step.film)
         if not step.readonly:
             self.gate(f"{step_id}: parked, owner present, ready? Runs at most {step.seconds} s.")
+        if "--bitmap-card" in step.args or "band" in step.args:   # before it runs: abort must know even when this step never returns
+            self.state["picture_test"] = True
+            self.save()
         rc, text = self.ssh(command, timeout=step.seconds + 45, stream=True)
         if rc is None:
             self.abort()
@@ -466,7 +547,9 @@ class Session:
         kill = "slay -f -s TERM hud-sportbar-qnx 2>/dev/null; slay -f -s INT hud-shape-qnx 2>/dev/null; sleep 2; true"
         self.ssh(self.hmi(kill), timeout=30)
         if "hud-sportbar-qnx" in self.state.get("staged", {}) and self.state.get("runner"):
-            clear = f"cd {self.run_dir()} && ./hud-sportbar-qnx --draw-parked --seconds 1 2>&1"
+            # A card left up by a killed worker sits on surfaces the bar never touches (C5a-C5f).
+            hide = f" --most-inst 2 --handles 31,32 --canvas 120x72 --hide {PICTURE_HANDLES}" if self.state.get("picture_test") else ""
+            clear = f"cd {self.run_dir()} && ./hud-sportbar-qnx --draw-parked --seconds 1{hide} 2>&1"
             rc, text = self.ssh(self.hmi(clear), timeout=45)
             self.log("abort", clear, rc, text)
         self.out("aborted: workers stopped, HUD cleared once")

@@ -1,8 +1,8 @@
 # ExtendedHUD
 
-ExtendedHUD renders an M-style sequential rev bar (**Sport Bar**) and **speed-camera warnings** on the factory windscreen HUD of BMW NBT Evo (iDrive 6) vehicles equipped with a 6WB instrument cluster. It appears under **My Vehicle → ExtendedHUD**.
+ExtendedHUD renders a colour rev band in the look of BMW's M cars (**Sport Bar**) and **speed-camera warnings** on the factory windscreen HUD of BMW NBT Evo (iDrive 6) vehicles equipped with a 6WB instrument cluster. It appears under **My Vehicle → ExtendedHUD**.
 
-- **Release:** 0.0.1 (2026-11-20)
+- **Release:** 0.0.3 (2026-12-23)
 - **Installation guide:** [../INSTALL.md](../INSTALL.md)
 - **Navigation note:** CarPlay turn-by-turn HUD navigation is under development on the `feature/nav` branch and is not included in this build.
 
@@ -41,15 +41,17 @@ The 6WB cluster renders graphics sent to MOST function block **0x82** (`HUDTermi
 
 | Handle (`82/02`) | Size | Role |
 |---|---|---|
-| `31`/`32` (`0x1F`/`0x20`) | 120×72 | Double-buffered drawing canvas to the right of the factory speed readout |
+| `31`/`32` (`0x1F`/`0x20`) | 120×72 | Double-buffered drawing canvas to the right of the factory speed readout (Sport Bar up to 0.0.2) |
 | `23` (`0x17`) | 250×116 | Navigation container (`SetVisibility(0x17, 1)` is required before graphics appear) |
 | `26`/`27` (`0x1A`/`0x1B`) | Text areas | Factory-font street and distance fields, Latin and Cyrillic (used on `feature/nav` only) |
 
-Each frame sends `ImageRemoveAllItems` on the back buffer, sets the fill palette index, submits polygons, and finishes with `SetVisibility` + `SwitchVisibility`. Colors are 1-byte palette indices: `2`, `4`, and `6` render white; `3` renders dim grey; `5`, `8`, and `11` render orange shades. At night, the factory HUD automatically tints white toward orange. Visibility and pen state persist inside the terminal until the HUD/KOMBI sleeps, so any test that enables another image handle must hide it again before exiting. Because the HUD strokes polygon edges as well as filling interiors, polygons are only merged where shapes physically touch.
+Since 0.0.3 the app sends colour pictures instead (`ImageAddBitmap`, RLE32) on `39`/`40`/`44`/`45` (frame `38`) and `24`/`25` (frame `23`): see [HUD-DESIGN.md](HUD-DESIGN.md) § Colour pictures. The palette canvas below remains available in the worker.
 
-The **Sport Bar** uses the split layout: the full track remains visible in dim grey (index `3`), active segments fill in white (`4`) matching the factory speed readout, the current gear sits on the lower left, and numeric RPM sits on the lower right. It displays only when the engine is running and the transmission is in D, S, or M (including idle). With the engine off or in P, N, or R, the canvas stays clear. Gear data comes strictly from CDS `driving.gear` and is never estimated from RPM and speed; unmapped raw values are treated as non-drive states. Above the configured **Shift point** (`6,200–6,600` RPM, default `6,400`), only the gear digit blinks (one toggle per rendered frame).
+On that canvas each frame sends `ImageRemoveAllItems` on the back buffer, sets the fill palette index, submits polygons, and finishes with `SetVisibility` + `SwitchVisibility`. Colors are 1-byte palette indices: `2`, `4`, and `6` render white; `3` renders dim grey; `5`, `8`, and `11` render orange shades. At night, the factory HUD automatically tints white toward orange. Visibility and pen state persist inside the terminal until the HUD/KOMBI sleeps, so any test that enables another image handle must hide it again before exiting. Because the HUD strokes polygon edges as well as filling interiors, polygons are only merged where shapes physically touch.
 
-**Frame rate.** Each frame takes at most 12 MOST calls (bar segments merged per color; one polygon per digit). Because individual replies take ~250 ms regardless of the in-flight window on the reference head unit, the worker pipelines frames (`--pipeline`): the next frame begins into the alternate buffer as soon as the current frame's calls are transmitted. With `in_flight=32`, measured throughput on the reference hardware is **~6 fps (~160 ms per frame)**, compared to ~1.8 s unpipelined (`window 3 → 828 ms`, `8 → 378 ms`, `16 → 285 ms`, `pipelined 32 → 161 ms`).
+The **Sport Bar** is a colour band from 0 to 8,000 RPM with the current gear under it. It displays only when the engine is running and the transmission is in D, S, or M (including idle). With the engine off or in P, N, or R it stays clear. Gear data comes strictly from CDS `driving.gear` and is never estimated from RPM and speed; unmapped raw values are treated as non-drive states. Shift lights come on above the band: yellow from 700 RPM before the configured **Shift point** (`6,200–6,600` RPM, default `6,400`), red from it, all red and flashing over the limit. The **speed-camera warning** sits beside the gear, and shows in the same place when the band is off.
+
+**Picture rate and load.** The worker sends one call per visible picture, at most 10 a second and 6 KB/s on average, with at most 2 under way (`--smooth 1`), the second only when the first has waited less than 120 ms, so a busy head unit gets the newest revs instead of a queue of old ones. The revs are drawn as the car sends them, without easing. The band then trails the engine by about 0.3 s, or about 0.2 s with the smaller pictures of the unreleased build (both from replays of real drives). Parked on the reference car: 8.2 pictures/s, 5.2 KB/s, 7.6 % of one core in a simulated pull. After every third failure it stays dark for 30 s before trying again.
 
 ## iDrive Menu
 
@@ -61,16 +63,16 @@ The main page holds the status line and three submenus: **Sport Bar**, **Speed C
 | Status line (main page) | `Off` / `Starting` / `Running` (active features summary) |
 | Sport Bar → Show Sport Bar | Enables or disables the sequential rev bar |
 | Sport Bar → Always show Sport Bar | Shows the bar in all driving modes; disabled while Sport Bar is off |
-| Sport Bar → Shift point | Submenu with five options (`6,200–6,600` RPM) controlling gear-blink threshold |
+| Sport Bar → Shift point | Submenu with five options (`6,200–6,600` RPM) where the red shift lights start |
 | Speed Camera Warning → Show camera warning | Enables or disables GPS-based fixed speed-camera alerts |
-| Speed Camera Warning → Orange camera warning | Renders camera icon and speed limit in orange (palette `5`) instead of white; disabled while camera warning is off |
+| Speed Camera Warning → Orange camera warning | Renders the camera in orange instead of red; disabled while camera warning is off |
 | Speed Camera Warning → Warning distance | Submenu: `300`, `500` (default), or `800` m lead distance; disabled while camera warning is off |
 | App information | Displays app version, release date, and installed camera database as `Speed cameras: <ISO>-<count>-<YYYY-MM-DD>` (e.g., `UA-426-2026-11-19`) |
 
 When **Always show Sport Bar** is unchecked, the bar appears only in Sport and Sport+ (read from CDS `driving.mode`).
 
 Legacy keys in `settings.txt` (`nav`, `lang`, `text`, `street_max`) are ignored. Optional tuning keys with no menu row can also be set in `settings.txt` (reloaded every second):
-- `red=N`: custom fill palette index for shift-zone highlights and camera alerts (`0`, default, keeps white because the 6WB HUD palette has no red).
+- `red=N` (palette canvas only, no effect on the band): custom fill palette index for shift-zone highlights and camera alerts (`0`, default, keeps white because the 6WB HUD palette has no red).
 - `in_flight=1..32`: maximum concurrent HUD calls awaiting replies (default `32`).
 - `merge_pts=-1..99`: vertex limit per merged polygon (`0` disables merging; `-1` uses the layout default).
 
@@ -83,11 +85,11 @@ During CDS registration, the plugin writes a `cds.guard` file and removes it 30 
 | Property (`NBTevo_X20511I`) | Observed Format / Mapping |
 |---|---|
 | `engine.RPMSpeed` | `{"RPMSpeed":660}`; ~100 ms updates at interval `50` |
-| `driving.gear` | `1` = N, `2` = R, `3` = P, `5` = 1st, `6` = 2nd (verified on reference vehicle); `7..12` = 3rd..8th (inferred from sequential counter) |
+| `driving.gear` | `1` = N, `2` = R, `3` = P, `5` = 1st, `6` = 2nd … `12` = 8th (all verified on the reference vehicle) |
 | `driving.mode` | `3` = Comfort, `4` = Sport, `5` = Sport+, `7` = Eco Pro |
 | `driving.speedActual`, `driving.speedDisplayed` | km/h (logged/available, not drawn) |
 | `navigation.GPSPosition` | `{"GPSPosition":{"latitude":…,"longitude":…}}` — vehicle position for camera matching |
-| `navigation.GPSExtendedInfo` | `{"GPSExtendedInfo":{"heading":…}}` — counter-clockwise from North (per BimmerGestalt/AAIdrive), converted clockwise by the plugin; pending on-road verification |
+| `navigation.GPSExtendedInfo` | `{"GPSExtendedInfo":{"heading":…}}` — counter-clockwise from North (per BimmerGestalt/AAIdrive), converted clockwise by the plugin (verified on a drive) |
 
 ## Speed Cameras
 
@@ -133,5 +135,4 @@ The plugin directory on the HMI node is `/var/opt/hmi/data/ID5/Plugins/ExtendedH
 ## Known Limitations and Work in Progress
 
 - **CarPlay turn-by-turn navigation (`feature/nav`):** The NBT Evo iAP2 driver (`mm-ipod`) does not request route guidance from iOS by default; enabling CarPlay turn data requires hooking `mm-ipod`, which involves system-level modifications outside the plugin directory.
-- **On-road speed-camera validation:** Heading conversion and alert matching are covered by host unit tests; live on-road validation past fixed cameras is pending.
-- **Gears 3rd–8th:** CDS `driving.gear` values `7..12` are inferred from the sequential mapping verified for 1st (`5`) and 2nd (`6`) and remain to be confirmed at highway speeds.
+- **On-road speed-camera validation:** the heading conversion is verified on a drive; driving past a fixed camera is still pending.

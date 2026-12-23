@@ -1,20 +1,20 @@
 # ID6-Extended-HUD
 
-Standalone BMW NBT Evo (iDrive 6) plugin and native QNX HUD worker that draws an M-style sequential rev bar (**Sport Bar**) and a
+Standalone BMW NBT Evo (iDrive 6) plugin and native QNX HUD worker that draws a colour rev band in the look of BMW's M cars (**Sport Bar**) and a
 **speed-camera warning** on the factory windscreen HUD of 6WB cars. It appears as **My Vehicle → ExtendedHUD**.
 
 Tested on an F34 340i (B58), NBT Evo firmware `NBTevo_X20511I`, split-node unit (`hu-jacinto` SSH / `hu-omap` HMI).
-Release **0.0.1** (2026-11-20): [release notes](RELEASE-NOTES.md).
+Release **0.0.3** (2026-12-23): [release notes](RELEASE-NOTES.md).
 
 **Install it on your car:** [INSTALL.md](INSTALL.md), or let your AI agent do it with you: [docs/AGENT-INSTALL-PROMPT.md](docs/AGENT-INSTALL-PROMPT.md).
 
 Highlights:
-- About **6 frames a second** on the factory HUD (pipelined MOST calls, ~160 ms a frame).
+- Up to **8 pictures a second** on the factory HUD, in full colour, held to 6 KB/s so the car's own functions keep their room.
 - Car data from the HMI's car data service (CDS): revs every ~100 ms, the real gear (shown in D/S/M, hidden in P/N/R) and the driving
   mode (Sport/Sport+ only unless "Always" is ticked). Never estimated.
-- Gear blinks past a configurable Shift point (6,200–6,600 rpm).
+- Shift lights above the band: yellow before a configurable Shift point (6,200–6,600 rpm), red from it, flashing at the limit.
 - **Speed-camera warning:** the camera, its limit and a shrinking distance bar, from 300/500/800 m before a fixed camera to 50 m past
-  it, only for cameras that watch your direction of travel. Uses the car's own GPS; works with or without a phone. Optional orange.
+  it, only for cameras that watch your direction of travel. Uses the car's own GPS; works with or without a phone. Red, or orange if you tick it.
 - **App information** in the menu: the version and the camera list's country and data date. The list updates without a release
   ([skill `update-speedcam-db`](.claude/skills/update-speedcam-db/SKILL.md)); sources are grouped per country
   ([tools/cameras_sources.json](tools/cameras_sources.json)): Ukraine (Patrol Police + OpenStreetMap) and the United Kingdom (OpenStreetMap).
@@ -27,16 +27,14 @@ Special thanks to [inotbarnacle](https://github.com/inotbarnacle), the author of
 
 ## Pictures
 
-Rendered by the desk previewer (`native/tools/hud_preview.py`) from the worker's real HUD calls; the factory speed and sign
-on the left are simulated, our 120×72 image is the dashed box.
+Rendered by the worker's own drawing code (`native/src/hud/hud_band.c`).
 
 | | |
 |---|---|
-| ![Sport Bar in 1st at 3,450 rpm](photos/sport-bar.png) | **Sport Bar:** the bar fills from 0, gear on the left, revs on the right |
-| ![Shift point: gear shown, then hidden](photos/shift-point.png) | **Shift point:** the bar is full, the gear digit blinks at a fixed rate |
+| ![Rev band in 4th at 4,200 rpm](photos/sport-bar.png) | **Sport Bar:** the band fills from 0 to 8,000 rpm, the gear under it |
+| ![Shift lights in 3rd at 6,700 rpm](photos/shift-point.png) | **Shift point:** yellow lights before it, red from it, all red and flashing over the limit |
 | ![Speed-camera warning alone](photos/camera-warning.png) | **Speed-camera warning:** camera, limit, and a bar that shrinks to the camera |
-| ![Camera badge next to the Sport Bar](photos/camera-with-bar.png) | **With the Sport Bar on:** a camera badge next to the gear, the limit in place of the revs |
-| ![Sport Bar at night](photos/night.png) | **At night** the factory HUD tints white toward orange by itself |
+| ![Speed-camera warning with the band](photos/camera-with-bar.png) | **With the Sport Bar on:** the same warning in the same place, beside the gear |
 
 ## What is included
 
@@ -122,6 +120,8 @@ To refresh the speed cameras (any time, no new release): [skill `update-speedcam
 
 ## Documentation
 
+- **[docs/bmw/](docs/bmw/README.md) — BMW technical reference, by part of the car:** head-up display, cluster, head unit, iDrive plugins, MOST bus,
+  live car data, engine and gearbox. For any BMW project, usable without ExtendedHUD
 - [docs/EXTENDEDHUD.md](docs/EXTENDEDHUD.md) — runtime overview, HUDTerminal `82/02` handles, menu behavior, install & troubleshooting
 - [docs/HUD-DESIGN.md](docs/HUD-DESIGN.md) — hardware constraints, palette indices, frame latency, and Sport Bar design rules
 - [docs/BUILD.md](docs/BUILD.md) — QNX SDP 6.5 Docker build, framework ABI checks, and packaging

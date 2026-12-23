@@ -104,9 +104,9 @@ The main page has a status line (Off / Starting / Running) and three submenus:
 |---|---|
 | Sport Bar → Show Sport Bar | the rev bar with the engine running in D/S/M, in Sport and Sport+ |
 | Sport Bar → Always show Sport Bar | the bar in every driving mode |
-| Sport Bar → Shift point | the gear starts blinking at 6,200–6,600 RPM |
+| Sport Bar → Shift point | the red shift lights start at 6,200–6,600 RPM, yellow ones 700 RPM before |
 | Speed Camera Warning → Show camera warning | the camera icon, its limit and the distance, from the warning distance before the camera to 50 m past it, only for cameras that watch your direction |
-| Speed Camera Warning → Orange camera warning | the camera and its limit in orange instead of white |
+| Speed Camera Warning → Orange camera warning | the camera in orange instead of red |
 | Speed Camera Warning → Warning distance | 300, 500 (default) or 800 m |
 | App information | the version and release date, and the camera list as `UA-426-2026-11-19` (country, cameras, **data date**) |
 

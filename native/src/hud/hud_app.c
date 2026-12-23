@@ -64,7 +64,7 @@ void hud_app_set_blink(hud_settings *s, int i)
 
 void hud_app_blink_label(const hud_settings *s, char *out, size_t cap)
 {
-    snprintf(out, cap, "Gear blinks from %d,%03d RPM", s->blink_rpm / 1000, s->blink_rpm % 1000);
+    snprintf(out, cap, "Red lights from %d,%03d RPM", s->blink_rpm / 1000, s->blink_rpm % 1000);
 }
 
 const int hud_app_cam_dist_m[HUD_APP_CAM_DIST_CHOICES] = { 300, 500, 800 };
@@ -96,15 +96,10 @@ const char *hud_app_conflict(const char *plugins_dir)
 
 int hud_app_worker_argv(const char *dir, const char *gateway, char *buf, size_t cap, const char **argv, int max)
 {
-    /* The split Sport Bar (owner, 2026-11-18): the whole track dim (3), the lit part white (4) like the factory speed,
-       the gear left (the gearbox's, D/S only) and the RPM right, merged into ~7 calls a frame. The latency knobs
-       (in_flight, merge_pts) come from settings.txt, so car runs tune them without a new build. */
+    /* The colour M band with the camera warning (owner, 2026-12-23), level 1: two pictures under way at most, the shortest delay. in_flight comes from settings.txt.
+       The split Sport Bar before it stays in the worker (--layout split ...: git log of this list). */
     static const char *const k_fixed[] = {
-        "--draw-live", "--layout", "split", "--flash-ms", "0", "--palette", "3,4,3,4,3,4,4", "--shift-colour", "4",
-        "--backs", "fill", "--most-inst", "2", "--handles", "31,32", "--canvas", "120x72", "--container", "23",
-        "--udp-port", "42873",
-        /* car run 6 W5: frames overlap (the next starts once the last is all sent), 6.2 frames/s against 3.4 */
-        "--pipeline",
+        "--draw-live", "--scene", "band", "--smooth", "1", "--most-inst", "2", "--udp-port", "42873", "--pipeline",
     };
     const char *paths[4];
     size_t used = 0, i;
