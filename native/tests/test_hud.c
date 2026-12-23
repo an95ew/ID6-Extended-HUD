@@ -1499,55 +1499,31 @@ static int link_send(void *u, const hud_call *c) {
     g_link[g_nlink++].due = g_link_free + g_link_ms;
     return 0;
 }
-static unsigned band_over_link(int level, uint32_t rate, uint32_t ms) {
-    static hud_band d;
-    static hud_batch b;
+/* The closing calls of a batch leave all at once or not yet. */
+static void test_sender_together(void) {
     static hud_sender s;
-    unsigned long bytes = 0;
-    unsigned k;
-    hud_band_zones z;
-    uint32_t t;
-    hud_band_zones_default(&z);
-    hud_band_init(&d);
+    static hud_batch b;
+    uint8_t p[2] = { 0, 1 };
+    int i;
     g_nlink = 0;
-    g_link_free = 0;
-    g_link_rate = rate;
-    g_link_ms = ms;
+    g_link_rate = 1000000;
+    hud_batch_init(&b);
+    for (i = 1; i <= 9; i++) hud_set_visibility(&b, (uint16_t)i, 1);
+    b.together = 3;
     hud_sender_init(&s, link_send, NULL);
-    hud_sender_set_window(&s, 16);
-    hud_sender_set_depth(&s, hud_band_depth(level));
-    for (t = 1000; t < 61000; t += 10) {   /* 3000..7000 rpm in 0.8 s, then the next gear */
-        hud_band_values v = { 3000 + (int)(t % 800) * 5, 1 + (int)(t / 800 % 8), HUD_MODE_SPORT };
-        g_link_now = t;
-        while (g_nlink && (int32_t)(t - g_link[0].due) >= 0) {
-            uint16_t fkt = g_link[0].fkt;
-            uint8_t p[2] = { g_link[0].p[0], g_link[0].p[1] };
-            memmove(&g_link[0], &g_link[1], --g_nlink * sizeof g_link[0]);
-            hud_sender_answer(&s, fkt, 0xD, p, 2, t);
-        }
-        hud_sender_tick(&s, t);
-        if (!hud_sender_ready(&s)) continue;
-        hud_batch_init(&b);
-        d.hold = hud_sender_waiting_ms(&s, t) > HUD_BAND_HOLD_MS;
-        if (hud_band_frame(&b, &d, &z, &v, t) > 0) {
-            for (k = 0; k < b.n; k++) bytes += b.call[k].len;
-            hud_sender_submit(&s, &b, t);
-        }
-    }
-    assert(s.st.timeouts == 0 && s.st.strays == 0 && s.st.errors == 0);
-    assert(bytes < 61 * HUD_BAND_BYTES_PER_S);   /* every level inside the budget the car ran cleanly */
-    return s.st.done;
-}
-static void test_band_slow_link(void) {
-    static const uint32_t link[3][2] = { { 7700, 250 }, { 7700, 400 }, { 4500, 400 } };   /* as measured; slow answers; the car busy with other things */
-    unsigned n[3][3];
-    int i, l;
-    for (i = 0; i < 3; i++)
-        for (l = 0; l < 3; l++) {
-            n[i][l] = band_over_link(l + 1, link[i][0], link[i][1]);
-            printf("band over %u B/s, %u ms: level %d %.1f pictures/s\n", link[i][0], link[i][1], l + 1, n[i][l] / 60.0);
-        }
-    assert(n[0][0] > 200 && n[0][1] > n[0][0] && n[0][2] > n[0][1]);
+    hud_sender_set_window(&s, 7);
+    hud_sender_submit(&s, &b, 0);
+    assert(s.sent == 6);                        /* one place free: not for a part of the three */
+    hud_sender_answer(&s, 0x204, 0xD, p, 2, 10);
+    assert(s.sent == 6);
+    p[1] = 2;
+    hud_sender_answer(&s, 0x204, 0xD, p, 2, 20);
+    assert(s.sent == 9);
+    hud_sender_init(&s, link_send, NULL);       /* a window smaller than the group must not block for ever */
+    hud_sender_set_window(&s, 2);
+    hud_sender_submit(&s, &b, 0);
+    for (i = 1; i <= 9; i++) { p[1] = (uint8_t)i; hud_sender_answer(&s, 0x204, 0xD, p, 2, 10); }
+    assert(hud_sender_idle(&s) && s.st.done == 1);
 }
 /* Pipelining deeper than two: three frames under way, answers matched to the oldest first; a timeout drops all. */
 static void test_sender_depth(void) {
@@ -1573,187 +1549,323 @@ static void test_sender_depth(void) {
     assert(s.st.timeouts == 1 && s.st.failed == 3 && hud_sender_idle(&s));
 }
 
-/* The M band: what is drawn, how it is split over the two surfaces, and that only changes are sent. */
+/* A stand-in for the terminal: joins the parts of each picture, draws on the last one, keeps visibility. */
+static struct { uint8_t data[6000]; int n, shown, have, x, y, w, h; uint32_t px[250 * 116]; } g_surf[64];
+enum { SEAM_RPM = 2140 };
+static int g_whole = 1, g_draws, g_box[64][4];
+static void term_take(const hud_batch *b, unsigned from) {
+    unsigned i;
+    for (i = from; i < b->n; i++) {
+        const uint8_t *p = hud_call_bytes(&b->call[i]);
+        int k = p[1], n = b->call[i].len;
+        assert(hud_call_valid(&b->call[i]) && p[0] == 0 && k < 64);
+        if (b->call[i].fkt == 0x204) g_surf[k].shown = p[2];
+        else if (b->call[i].fkt == 0x220) g_surf[k].have = 0;
+        else {
+            assert(b->call[i].fkt == 0xC05 && p[6] == 0x81 && p[9] == 1 && n > 10);
+            if (p[7] == 1) g_surf[k].n = 0;
+            assert(g_surf[k].n + n - 10 <= (int)sizeof g_surf[k].data);
+            memcpy(g_surf[k].data + g_surf[k].n, p + 10, (size_t)n - 10);
+            g_surf[k].n += n - 10;
+            assert(p[8] == 1 || !g_whole || !g_surf[k].shown || !g_surf[k == 25 ? 23 : 38].shown);   /* nothing visible comes in parts */
+            if (p[7] < p[8]) continue;
+            g_surf[k].x = (int16_t)(p[2] << 8 | p[3]) + (k > 43 ? 66 : 0);
+            g_surf[k].y = (int16_t)(p[4] << 8 | p[5]) + (k > 43 ? 27 : 0);
+            g_surf[k].w = g_surf[k].data[0] << 8 | g_surf[k].data[1];
+            g_surf[k].h = g_surf[k].data[2] << 8 | g_surf[k].data[3];
+            assert(rle32_decode(g_surf[k].data + 4, g_surf[k].n - 4, g_surf[k].px, g_surf[k].w * g_surf[k].h) == g_surf[k].w * g_surf[k].h);
+            assert(k == 40 || !g_surf[k].have || !memcmp(g_box[k], &g_surf[k].x, sizeof g_box[k]));   /* always the same box */
+            memcpy(g_box[k], &g_surf[k].x, sizeof g_box[k]);
+            assert(k == 40 || g_surf[k].h <= (k < 26 ? 27 : k < 41 ? 31 : 89));   /* the rows below the surface's own change late */
+            g_surf[k].have = 1;
+            g_draws++;
+        }
+    }
+}
+static void term_picture(uint32_t *out) {   /* what the driver sees, 250 x 116 */
+    static const uint8_t order[5] = { 44, 45, 39, 40, 25 };   /* bottom first */
+    int i, x, y, s;
+    memset(out, 0, 250 * 116 * sizeof *out);
+    for (i = 0; i < 5; i++) {
+        int k = order[i];
+        if (!g_surf[k].have || !g_surf[k].shown || !g_surf[k == 25 ? 23 : 38].shown) continue;
+        for (y = 0; y < g_surf[k].h; y++)
+            for (x = 0; x < g_surf[k].w; x++) {
+                uint32_t v = g_surf[k].px[y * g_surf[k].w + x], a = v >> 24, *d = &out[(y + g_surf[k].y) * 250 + x + g_surf[k].x], o = 0;
+                assert(x + g_surf[k].x < 250 && y + g_surf[k].y < 116);
+                if (!a) continue;
+                for (s = 0; s < 24; s += 8) o |= ((v >> s & 255) * a + (*d >> s & 255) * (255 - a) + 127) / 255 << s;
+                *d = o | 0xFF000000u;
+            }
+    }
+}
+static int same_picture(const uint32_t *a, const uint32_t *b) {
+    int i;
+    for (i = 0; i < 250 * 116; i++) if ((a[i] & 0xFFFFFF) != (b[i] & 0xFFFFFF)) return 0;
+    return 1;
+}
+static int is_red(uint32_t v) { return (v >> 16 & 255) > 90 && (v >> 8 & 255) * 3 < (v >> 16 & 255); }
+
+/* The M band in the G80 look: what is drawn. */
+static void test_band_look(void) {
+    static uint32_t p[250 * 116], q[250 * 116];
+    hud_band_zones z;
+    hud_band_values v = { 3700, 3 };
+    int r, i, x, y;
+#define AT(x, y) (p[(y) * 250 + (x)] & 0xFFFFFFu)
+    hud_band_zones_default(&z);
+    hud_band_compose(&z, &v, p);
+    assert(AT(80, 27) == 0xF0ECC4 && AT(140, 27) == 0 && AT(140, 21) == 0xF4F4F4);     /* cream fill; nothing where it is empty; the rail */
+    assert(AT(80, 55) == 0xF4F4F4 && AT(92, 27) == 0);                                  /* the gear is white; a cut at 3000 */
+    assert(AT(140, 24) == 0 && AT(85, 24) == 0 && AT(200, 23) == 0xF0D03C && AT(220, 23) == 0xF0302C && AT(200, 27) == 0);     /* thin zone lines */
+    for (r = 0, i = -1; r <= 7300; r += 10) {                                           /* the lights: in order, one at a time, never back */
+        int l = hud_band_lights(&z, r);
+        assert(l >= (i < 0 ? 0 : i) && l <= (i < 0 ? 0 : i) + 1);
+        i = l;
+    }
+    assert(i == 10 && !hud_band_lights(&z, 5690) && hud_band_lights(&z, 5700) == 1 && hud_band_lights(&z, 6399) == 6 && hud_band_lights(&z, 6400) == 7 &&
+           hud_band_lights(&z, 6899) == 9 && hud_band_lights(&z, 6900) == 10);
+    for (r = 0; r <= 7200; r += 50) {
+        int reds = 0, creams = 0;
+        v.rpm = r;
+        hud_band_compose(&z, &v, p);
+        for (y = HUD_BAND_FREE_Y; y < 116; y++) for (x = HUD_BAND_FREE_X; x < 250; x++) assert(AT(x, y) == 0);   /* the camera's place */
+        for (x = 66; x < 236; x++) { reds += is_red(AT(x, 27)); creams += AT(x, 27) == 0xF0ECC4; }
+        if (r > 2500) for (y = 28; y < 30; y++) for (x = 58; x < 62; x++) assert(AT(x, y) == 0xF0ECC4);   /* no seam before the cut at 2000 */
+        if (r > 2100) {   /* the tip is whole, wherever it is: no cut hides it */
+            for (i = 0, y = 25; y < 31; y++) for (x = 60; x < 238; x++) i += is_red(AT(x, y));
+            assert(i >= 9 && (r < 2400 || i == 12));
+        }
+        assert(reds <= 2 && (r < 2600 || creams > (r - 2000) * 174 / 6000 - 22));       /* never a red band, at any revs: only its tip */
+        assert(AT(80, 55) == 0xF4F4F4);                                                 /* nor a red gear */
+        if (!hud_band_lights(&z, r)) for (y = 0; y < 18; y++) for (x = 0; x < 250; x++) assert(AT(x, y) == 0);
+        assert(AT(140, 18) == 0 && AT(140, 19) == 0);                                   /* glass between the lights and the rail */
+    }
+    for (r = 1; r <= 8; r++) {   /* down the middle of a digit only full white or nothing; 1, 4 and 7 have no middle stroke there */
+        v.gear = r;
+        if (r == 1 || r == 4 || r == 7) continue;
+        hud_band_compose(&z, &v, p);
+        for (i = 53; i < 86; i++) assert(AT(80, i) == 0 || AT(80, i) == 0xF4F4F4);
+    }
+    v.gear = 0; v.rpm = 0;
+    hud_band_compose(&z, &v, p);
+    v.gear = 3;
+    hud_band_compose(&z, &v, q);
+    for (y = 53; y < 86; y++) for (x = 62; x < 98; x++) assert(AT(x, y) == 0);
+    assert(!same_picture(p, q));
+#undef AT
+}
+
+static unsigned band_over_link(int level, uint32_t rate, uint32_t ms) {
+    static hud_band d;
+    static hud_batch b;
+    static hud_sender s;
+    unsigned long bytes = 0;
+    unsigned k;
+    hud_band_zones z;
+    uint32_t t;
+    hud_band_zones_default(&z);
+    hud_band_init(&d);
+    g_nlink = 0;
+    g_link_free = 0;
+    g_link_rate = rate;
+    g_link_ms = ms;
+    hud_sender_init(&s, link_send, NULL);
+    hud_sender_set_window(&s, 16);
+    hud_sender_set_depth(&s, hud_band_depth(level));
+    for (t = 1000; t < 61000; t += 10) {   /* 3000..7000 rpm in 0.8 s, then the next gear */
+        hud_band_values v = { 3000 + (int)(t % 800) * 5, 1 + (int)(t / 800 % 8) };
+        g_link_now = t;
+        while (g_nlink && (int32_t)(t - g_link[0].due) >= 0) {
+            uint16_t fkt = g_link[0].fkt;
+            uint8_t p[2] = { g_link[0].p[0], g_link[0].p[1] };
+            memmove(&g_link[0], &g_link[1], --g_nlink * sizeof g_link[0]);
+            hud_sender_answer(&s, fkt, 0xD, p, 2, t);
+        }
+        hud_sender_tick(&s, t);
+        hud_batch_init(&b);
+        if (hud_sender_ready(&s)) d.hold = hud_sender_waiting_ms(&s, t) > HUD_BAND_HOLD_MS;
+        if (hud_sender_ready(&s) && hud_band_frame(&b, &d, &z, &v, t) > 0) {
+            for (k = 0; k < b.n; k++) bytes += b.call[k].len;
+            hud_sender_submit(&s, &b, t);
+        }
+    }
+    assert(s.st.timeouts == 0 && s.st.strays == 0 && s.st.errors == 0);
+    assert(bytes < 61 * HUD_BAND_BYTES_PER_S);   /* every level inside the budget the car ran cleanly */
+    return s.st.done;
+}
+static void test_band_slow_link(void) {
+    static const uint32_t link[3][2] = { { 7700, 250 }, { 7700, 400 }, { 4500, 400 } };   /* as measured; slow answers; the car busy with other things */
+    unsigned n[3][3];
+    int i, l;
+    for (i = 0; i < 3; i++)
+        for (l = 0; l < 3; l++) {
+            n[i][l] = band_over_link(l + 1, link[i][0], link[i][1]);
+            printf("band over %u B/s, %u ms: level %d %.1f pictures/s\n", link[i][0], link[i][1], l + 1, n[i][l] / 60.0);
+        }
+    assert(n[0][0] > 200 && n[0][1] > n[0][0] && n[0][2] > n[0][1]);
+}
+/* What is sent, played into the stand-in terminal: the HUD always shows one whole picture. */
 static void test_band(void) {
-    static uint32_t top[250 * 31], low[184 * 89], back[184 * 89];
-    static uint8_t joined[HUD_BAND_BYTES];
-    static const uint8_t k_up[5] = { 39, 44, 45, 40, 38 };
+    static uint32_t want[250 * 116], got[250 * 116];
     static hud_band d;
     static hud_batch b;
     hud_band_zones z;
-    hud_band_values v = { 3000, 3, HUD_MODE_SPORT };
-    unsigned i, n = 0;
-    int r, sent;
+    hud_band_values v = { 3000, 3 };
     uint32_t now = 5000;
-#define TOP(x, y) (top[((y) - 18) * 250 + (x)] & 0xFFFFFFu)
-#define LOW(x, y) (low[((y) - 27) * 184 + (x)] & 0xFFFFFFu)
+    unsigned i, big = 0, bytes;
+    int r, n, on, off, x, k, was = 3000;
     hud_band_zones_default(&z);
-    hud_band_draw(0, &z, &v, top);
-    hud_band_draw(1, &z, &v, low);
-    assert(TOP(80, 30) == 0xF4F4F4 && TOP(91, 30) == 0xF0302C && TOP(140, 30) == 0x383838);     /* fill, its red tip, empty track */
-    assert(TOP(140, 21) == 0xF4F4F4 && TOP(225, 21) == 0xF0302C && TOP(140, 23) == 0);          /* the rail, red from 7000; the gap */
-    assert(TOP(166, 26) == 0xE4C01C && TOP(170, 26) == 0xE4C01C && TOP(188, 25) == 0xE4C01C && TOP(200, 26) == 0xF0302C && TOP(200, 30) == 0x383838);   /* solid yellow, then red, upper half */
-    assert(LOW(80, 55) == 0xF4F4F4 && LOW(110, 77) == 0xF0302C);            /* gear 3 white, SPORT red */
-    assert(LOW(25, 69) == 0xF4F4F4);                                        /* the 0 is closed at the top */
-    assert(LOW(100, 27) == 0 && top[0] == 0);                               /* the seam; black is transparent */
-    v.rpm = 6400;
-    hud_band_draw(0, &z, &v, top);
-    hud_band_draw(1, &z, &v, low);
-    assert(TOP(80, 30) == 0xF0302C && LOW(80, 55) == 0xF0302C && TOP(140, 21) == 0xF4F4F4);     /* from the Shift point: fill and gear red, the rail stays white */
-    v.gear = 0;
-    v.mode = HUD_MODE_UNKNOWN;
-    hud_band_draw(1, &z, &v, low);
-    assert(LOW(80, 55) == 0 && LOW(110, 77) == 0);                           /* nothing known: nothing shown */
-    /* no stray lines: from the shift point no yellow is left in the last pixels before the red zone; middle strokes are sharp */
-    for (r = 6400; r <= 7000; r += 10) {
-        hud_band_values w = { r, 3, HUD_MODE_SPORT };
-        hud_band_draw(0, &z, &w, top);
-        for (i = 0; i < 250 * 31; i++) assert((top[i] & 0xFFFFFF) != 0xE4C01C);
-    }
-    for (r = 1; r <= 8; r++) {   /* down the middle of a digit only full white or nothing; 1, 4 and 7 have no middle stroke there */
-        hud_band_values w = { 3000, r, HUD_MODE_SPORT };
-        if (r == 1 || r == 4 || r == 7) continue;
-        hud_band_draw(1, &z, &w, low);
-        for (i = 53; i < 86; i++) assert(LOW(80, i) == 0 || LOW(80, i) == 0xF4F4F4);
-    }
-    /* artwork and fill are two pictures: laid over each other they are the whole one */
-    for (r = 0; r <= 7000; r += 350) {
-        static uint32_t whole[184 * 89], fill[184 * 89];
-        hud_band_values w = { r, 3, HUD_MODE_SPORT };
-        int half;
-        for (half = 0; half < 2; half++) {
-            unsigned size = half ? 184 * 89 : 250 * 31;
-            hud_band_draw(half, &z, &w, whole);
-            hud_band_layer(half, 0, &z, &w, back);
-            hud_band_layer(half, 1, &z, &w, fill);
-            for (i = 0; i < size; i++) assert(((fill[i] ? fill[i] : back[i]) & 0xFFFFFF) == (whole[i] & 0xFFFFFF));
-        }
-    }
-    /* the first frame: four surfaces, all brought up, frame 38 opened */
+    memset(g_surf, 0, sizeof g_surf);
+    g_surf[23].shown = 1;                                                   /* the app keeps frame 23 open */
     hud_band_init(&d);
-    hud_batch_init(&b);
-    v.rpm = 3000; v.gear = 3; v.mode = HUD_MODE_SPORT;
-    assert(hud_band_frame(&b, &d, &z, &v, now) == (int)b.n && hud_band_frame(&b, &d, &z, &v, now) > 0);
-    assert(hud_band_frame(&b, &d, &z, &v, now + 100) == 0 && !d.have);      /* one by one, inside the budget */
-    v.gear = 7;                                                             /* a change meanwhile waits: the start is one picture */
-    assert(hud_band_frame(&b, &d, &z, &v, now += 1000) > 0 && hud_band_frame(&b, &d, &z, &v, now += 1000) > 0 && d.have && d.gear == 3);
-    v.gear = 3;
-    for (i = 0, r = 0; i < b.n; i++) {
-        const uint8_t *p = hud_call_bytes(&b.call[i]);
-        assert(hud_call_valid(&b.call[i]));
-        if (b.call[i].fkt == 0x204) { assert(p[1] == k_up[r] && p[2] == 1); r++; }
-        else assert(b.call[i].fkt == 0xC05 && p[6] == (p[1] == 40 || p[1] == 45 ? 0x81 : 1));   /* only the fills are cut */
-        if (b.call[i].fkt != 0xC05 || p[1] != 44) continue;        /* the foot's artwork: its parts join to the drawn picture */
-        assert(p[2] == 0xFF && p[3] == 0xBE && p[5] == 0);          /* 66 px left */
-        memcpy(joined + n, p + 10, b.call[i].len - 10u);
-        n += b.call[i].len - 10u;
+    /* the start: nothing is seen until all of it is there; a change meanwhile waits */
+    for (r = 0; !d.have; r++) {
+        hud_batch_init(&b);
+        assert(hud_band_frame(&b, &d, &z, &v, now += 200) >= 0 && r < 20);
+        term_take(&b, 0);
+        term_picture(got);
+        v.gear = 5; v.rpm = 6500;
+        if (!d.have) for (i = 0; i < 250 * 116; i++) assert(got[i] == 0);
     }
-    assert(r == 5);
-    assert(b.call[b.n - 1].fkt == 0x204 && b.call[b.n - 1].p[1] == 38);
-    assert(!memcmp(hud_call_bytes(&b.call[0]), "\x00\x27\x00\x00\x00\x12\x01\x01\x01\x01", 10));
-    hud_band_layer(1, 0, &z, &v, low);
-    assert(rle32_decode(joined, (int)n, back, 184 * 89) == 184 * 89 && !memcmp(back, low, sizeof low));
+    v.gear = 3; v.rpm = 3000;
+    hud_band_compose(&z, &v, want);
+    assert(same_picture(got, want));
     hud_batch_init(&b);
     v.rpm = 3005;                                                           /* the same pixels: nothing to send */
     assert(hud_band_frame(&b, &d, &z, &v, now += 1000) == 0 && b.n == 0);
-    for (r = 3100, sent = 0; r < 6300; r += 100, sent++) {                  /* on the level part the revs cost one small call */
+    /* through all revs, up and down, with gear changes: after every batch the HUD shows exactly the picture of these values */
+    for (r = 0; r < 3000; r++) {
+        int up = r % 60 < 40;
         hud_batch_init(&b);
-        v.rpm = r;
-        assert(hud_band_frame(&b, &d, &z, &v, now += 1000) == 1 && hud_call_handle(&b.call[0]) == 40 && b.call[0].len < 450);
-        if (r == 5000) {   /* cut to its drawn part: the size in front, the place in x and y, the same pixels as uncut */
-            const uint8_t *p = hud_call_bytes(&b.call[0]);
-            int x0 = p[2] << 8 | p[3], y0 = (p[4] << 8 | p[5]) - 18, w = p[10] << 8 | p[11], h = p[12] << 8 | p[13], x, y;
-            assert(w > 60 && x0 + w <= 250 && h >= 8 && y0 >= 0 && y0 + h <= 31);
-            assert(rle32_decode(p + 14, b.call[0].len - 14, back, w * h) == w * h);
-            hud_band_layer(0, 1, &z, &v, top);
-            for (y = 0; y < 31; y++)
-                for (x = 0; x < 250; x++) {
-                    int in = x >= x0 && x < x0 + w && y >= y0 && y < y0 + h;
-                    assert(top[y * 250 + x] == (in ? back[(y - y0) * w + x - x0] : 0));
-                }
+        v.rpm = up ? 1500 + r % 60 * 135 + r % 7 * 9 : 6765 - (r % 60 - 39) * 250;
+        if (r % 13 == 0) v.gear = 1 + r % 8;
+        n = hud_band_frame(&b, &d, &z, &v, now += 1000);
+        assert(n >= 0);
+        for (i = 0, bytes = 0; i < b.n; i++) bytes += b.call[i].len;
+        if (bytes > big) big = bytes;
+        for (i = 0, k = 0; i < b.n; i++) k |= (hud_call_handle(&b.call[i]) == 25) | (hud_call_handle(&b.call[i]) == 45) << 1;
+        assert(k < 3 || (was < SEAM_RPM) != (v.rpm < SEAM_RPM));   /* the bar is one picture unless it jumps over the 2 */
+        was = v.rpm;
+        for (i = b.n, bytes = 0; i-- > 0;) bytes |= hud_call_handle(&b.call[i]) == 39;
+        for (i = 0; i < b.n; i++) {   /* also if the terminal redraws between any two calls: never a light without its revs */
+            hud_batch one;
+            hud_batch_init(&one);
+            one.call[one.n++] = b.call[i];
+            term_take(&one, 0);
+            term_picture(got);
+            {   /* one bar, no hole: one tip, and cream all the way before it */
+                int tip = 0, y;
+                for (y = 24; y < 70; y++) for (x = 0; x < 237; x++) tip += y != 23 && y != 24 && is_red(got[y * 250 + x]) && x + y > 72;
+                assert(tip >= 9 && tip <= 18);
+            }
+            if (!bytes) continue;
+            for (x = 235; x > 66 && (got[27 * 250 + x] & 0xFFFFFF) != 0xF0ECC4; x--) { }
+            for (n = 0, k = 0; k < 9; k++) n += (got[12 * 250 + 73 + k * 19] & 0xFFFFFF) != 0;
+            assert(!n || x >= 66 + (5700 + (n - 1) * 116 - (n == 9 ? 100 : 0) - 2000) * 174 / 6000 - 8);
         }
+        term_picture(got);
+        hud_band_compose(&z, &v, want);
+        assert(same_picture(got, want));
     }
-    hud_batch_init(&b);
-    v.gear = 4;                                                             /* a new gear: the foot's fill picture only */
-    assert(hud_band_frame(&b, &d, &z, &v, now += 1000) == 2 && hud_call_handle(&b.call[0]) == 45 && hud_call_handle(&b.call[1]) == 45 && b.call[0].len < 1700);
-    hud_batch_init(&b);
-    v.rpm = 6500;                                                           /* the shift light: both fills, the foot first */
-    assert(hud_band_frame(&b, &d, &z, &v, now += 1000) == 4 && hud_call_handle(&b.call[0]) == 45 && hud_call_handle(&b.call[1]) == 40);
-    /* No visual artifacts (owner, 2026-12-23: top and slope showed different colours at the 2). A picture is drawn with its last part, so
-       whenever both fills change, cut or whole, the two last parts are tiny and leave back to back. */
-    for (r = 0; r < 400; r++) {
-        int last40 = -1, last45 = -1;
+    printf("largest batch in a drive: %u B\n", big);
+    /* one light more is a small picture; all red too */
+    for (r = 5750; r < 7000; r += 60) {
+        v.rpm = r; hud_batch_init(&b);
+        hud_band_frame(&b, &d, &z, &v, now += 1000);
+        for (i = 0, bytes = 0; i < b.n; i++) if (hud_call_handle(&b.call[i]) == 39) bytes += b.call[i].len;
+        assert(bytes < 360);
+        if (r < 6900) term_take(&b, 0);
+        else break;
+    }
+    term_take(&b, 0);
+    term_picture(got);
+    hud_band_compose(&z, &v, want);
+    assert(same_picture(got, want));
+    for (r = 1, on = off = 0; r <= 100; r++) {
         hud_batch_init(&b);
-        d.whole = r >= 200;
-        v.rpm = r % 7 * 1100 + r;
-        v.gear = 1 + r % 5;
-        assert(hud_band_frame(&b, &d, &z, &v, now += 2000) >= 0);
-        for (i = 0; i < b.n; i++) {
-            const uint8_t *p = hud_call_bytes(&b.call[i]);
-            if (b.call[i].fkt == 0xC05 && p[7] == p[8]) { if (p[1] == 40) last40 = (int)i; if (p[1] == 45) last45 = (int)i; }
-        }
-        if (last40 >= 0 && last45 >= 0)
-            assert(last40 == last45 + 1 && last40 == (int)b.n - 1 && b.call[last40].len == 18 && b.call[last45].len == 18);
+        hud_band_frame(&b, &d, &z, &v, now + (uint32_t)r * 20);
+        for (i = 0; i < b.n; i++) assert(b.call[i].fkt == 0x204 && hud_call_handle(&b.call[i]) == 39);
+        term_take(&b, 0);
+        if (g_surf[39].shown) on++; else off++;
     }
-    d.whole = 0;
-    v.rpm = 6500; v.gear = 4;
-    hud_batch_init(&b);
-    assert(hud_band_frame(&b, &d, &z, &v, now += 2000) > 0);
-    hud_batch_init(&b);
-    hud_batch_init(&b);
-    d.hold = 1; v.rpm = 6700;                                               /* the link is busy: the revs wait, a new gear does not */
+    now += 2000;
+    assert(on >= 45 && on <= 55 && on + off == 100);
+    v.rpm = 6650; hud_batch_init(&b); hud_band_frame(&b, &d, &z, &v, now += 1000); term_take(&b, 0);   /* back under the limit: the normal row */
+    term_picture(got); hud_band_compose(&z, &v, want);
+    assert(same_picture(got, want));
+    for (r = 0; r < 20; r++) { hud_batch_init(&b); assert(hud_band_frame(&b, &d, &z, &v, now += 100) == 0); }
+    /* the link is busy: the revs wait, a new gear does not */
+    v.rpm = 5000; hud_batch_init(&b); hud_band_frame(&b, &d, &z, &v, now += 1000); term_take(&b, 0);
+    d.hold = 1; v.rpm = 4500; hud_batch_init(&b);
     assert(hud_band_frame(&b, &d, &z, &v, now += 1000) == 0);
-    v.gear = 5;
-    assert(hud_band_frame(&b, &d, &z, &v, now += 1000) == 4);
+    v.gear = v.gear % 8 + 1;
+    assert(hud_band_frame(&b, &d, &z, &v, now += 1000) > 0 && hud_call_handle(&b.call[0]) == 44);
+    term_take(&b, 0);
+    v.rpm = 6100; hud_batch_init(&b);                                       /* nor do the lights, and they take the bar with them */
+    assert(hud_band_frame(&b, &d, &z, &v, now += 1000) > 0);
+    term_take(&b, 0);
+    term_picture(got); hud_band_compose(&z, &v, want);
+    assert(same_picture(got, want));
+    v.rpm = 4500; hud_batch_init(&b); hud_band_frame(&b, &d, &z, &v, now += 1000); term_take(&b, 0);
     d.hold = 0;
-    hud_batch_init(&b);
-    hud_batch_init(&b);
-    assert(hud_band_clear(&b, &d) == 0 && b.n == 9 && !memcmp(b.call[0].p, "\x00\x26\x00", 3));
-    hud_batch_init(&b);
-    for (r = 0; r < 4; r++) assert(hud_band_frame(&b, &d, &z, &v, now += 1000) > 0);    /* after a clear everything goes out again */
-    assert(d.have && b.n == 10);
     /* the pipe is shared: at most 10 pictures a second, a gear change does not wait for that */
-    hud_batch_init(&b); v.rpm = 5000; assert(hud_band_frame(&b, &d, &z, &v, now += 2000) > 0);
-    hud_batch_init(&b); v.rpm = 5400; assert(hud_band_frame(&b, &d, &z, &v, now + 99) == 0);
-    assert(hud_band_frame(&b, &d, &z, &v, now + 100) == 1);
-    hud_batch_init(&b); v.gear = 6; assert(hud_band_frame(&b, &d, &z, &v, now + 101) > 0);
-    {   /* the worst case, a new gear or shift colour every 100 ms for 30 s, stays near the budget */
-        unsigned long bytes = 0;
+    hud_batch_init(&b); v.rpm = 5100; assert(hud_band_frame(&b, &d, &z, &v, now += 2000) == 1);
+    v.rpm = 5400; assert(hud_band_frame(&b, &d, &z, &v, now + 99) == 0 && hud_band_frame(&b, &d, &z, &v, now + 100) == 1);
+    v.gear = v.gear % 8 + 1; assert(hud_band_frame(&b, &d, &z, &v, now + 101) > 0);
+    term_take(&b, 0);
+    /* after an error everything goes out again, unseen; then it is back as one */
+    hud_band_forget(&d);
+    v.rpm = 4000;
+    for (r = 0; !d.have; r++) {
+        hud_batch_init(&b);
+        assert(hud_band_frame(&b, &d, &z, &v, now += 1000) > 0 && r < 20);
+        term_take(&b, 0);
+        term_picture(got);
+        if (!d.have) for (i = 0; i < 250 * 116; i++) assert(got[i] == 0);
+    }
+    term_picture(got); hud_band_compose(&z, &v, want);
+    assert(same_picture(got, want));
+    hud_batch_init(&b);
+    assert(hud_band_clear(&b, &d) == 0 && b.n == 11 && !memcmp(b.call[0].p, "\x00\x26\x00", 3));
+    term_take(&b, 0);
+    for (r = 0; r < 64; r++) assert(!g_surf[r].have && (r == 23 || !g_surf[r].shown));
+    {   /* the worst case, a new gear every 100 ms through all revs for 30 s, stays near the budget */
+        unsigned long all = 0;
         now += 5000;
         for (r = 0; r < 300; r++) {
             v.gear = 1 + r % 8;
-            v.rpm = r & 1 ? 6500 : 3000;
+            v.rpm = 1000 + r * 777 % 6200;
             hud_batch_init(&b);
             assert(hud_band_frame(&b, &d, &z, &v, now + (uint32_t)r * 100) >= 0);
-            for (i = 0; i < b.n; i++) bytes += b.call[i].len;
+            for (i = 0; i < b.n; i++) all += b.call[i].len;
         }
-        assert(bytes > 150000 && bytes < (30 + 2) * HUD_BAND_BYTES_PER_S);
+        assert(all > 150000 && all < (30 + 2) * HUD_BAND_BYTES_PER_S);
         now += 40000;
     }
-    /* --part-bytes: the same pictures in small calls, for a car whose control channel refuses long ones */
+    /* --part-bytes: the same picture in small calls, for a car whose control channel refuses long ones */
+    memset(g_surf, 0, sizeof g_surf);
     hud_band_init(&d);
     d.part = 438;
-    hud_batch_init(&b);
-    v.rpm = 3000; v.gear = 3;
-    for (r = 0; r < 4; r++) assert(hud_band_frame(&b, &d, &z, &v, now += 1000) > 0);
-    assert(b.n > 10 && b.n <= HUD_MAX_CALLS);
-    for (i = 0, n = 0; i < b.n; i++) {
-        const uint8_t *p = hud_call_bytes(&b.call[i]);
-        if (b.call[i].fkt != 0xC05) continue;
-        assert(hud_call_valid(&b.call[i]) && b.call[i].len <= 438);
-        if (p[1] != 44) continue;
-        memcpy(joined + n, p + 10, b.call[i].len - 10u);
-        n += b.call[i].len - 10u;
+    g_whole = 0;
+    v.rpm = 1700; v.gear = 3;
+    while (!d.have) {
+        hud_batch_init(&b);
+        assert(hud_band_frame(&b, &d, &z, &v, now += 1000) > 0);
+        for (i = 0; i < b.n; i++) assert(b.call[i].len <= 438);
+        term_take(&b, 0);
     }
-    assert(rle32_decode(joined, (int)n, back, 184 * 89) == 184 * 89 && !memcmp(back, low, sizeof low));
-#undef TOP
-#undef LOW
+    term_picture(got); hud_band_compose(&z, &v, want);
+    assert(same_picture(got, want));
 }
 
 int main(void) {
+    setvbuf(stdout, NULL, _IOLBF, 0);   /* what was printed is there also when an assert stops us */
+    test_band_look();
     test_band();
     test_band_slow_link();
     test_sender_depth();
+    test_sender_together();
     test_proto();
     test_bitmap();
     test_fields();

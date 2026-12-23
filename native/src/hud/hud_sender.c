@@ -142,6 +142,8 @@ void hud_sender_tick(hud_sender *s, uint32_t now_ms)
     if (s->have_cur && s->ntail + 1 < s->depth && s->have_next && s->sent == s->cur.n) overlap(s, now_ms);
     while (s->have_cur && s->sent < s->cur.n && s->nflight < s->window) {
         const hud_call *c = &s->cur.call[s->sent];
+        unsigned last = s->cur.together < s->window ? s->cur.together : s->window;
+        if (last && s->sent == s->cur.n - last && s->nflight + last > s->window) break;   /* a part of them would show a mix of old and new */
         if (s->send(s->u, c) != 0) {
             finish(s, now_ms, 1);
             continue;

@@ -66,6 +66,9 @@ drive, 2026-12-22:
 
 What made it light: a new picture replaces the whole surface, so still artwork sits on one surface of a pair and the moving part on the other.
 
+The band's current look (one call a picture, 2026-12-23), replayed at 6 KB/s, levels 1 / 2 / 3: run 9's drive 2.5 / 2.8 / 2.9 pictures/s and 1.6 / 1.8 / 1.9 KB/s; a hard
+drive through the gears 6.0 / 8.7 / 9.0 pictures/s, 3.6 / 5.1 / 5.5 KB/s, at most 27 calls in a second.
+
 The band is held to 6 KB/s (`HUD_BAND_BYTES_PER_S`): the test vehicle takes queued pictures one after another at **~7.7 KB/s** **[verified, run 10]**, and a
 longer queue runs into the 1.5 s answer timeout. Don't raise it. The table above was replayed at the earlier 10 KB/s limit. Measured non-stop pull at 6 KB/s: band 2.5 pictures/s, 5.9 KB/s,
 3.4 % CPU; Sport Bar (window 32) 5.2/s, 2.6 KB/s, 1.7 % CPU. Bytes, not calls, are what pictures cost.

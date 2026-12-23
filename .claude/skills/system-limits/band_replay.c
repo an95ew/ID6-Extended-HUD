@@ -67,7 +67,7 @@ int main(int argc, char **argv)
     hud_sender_set_depth(&s, hud_band_depth(argc > 4 ? atoi(argv[4]) : 1));
     hud_anim_reset(&a);
     for (now = T[0]; now < T[n - 1]; now += 10) {
-        hud_band_values v = { 0, 3, HUD_MODE_SPORT };
+        hud_band_values v = { 0, 3 };
         int j;
         while (i < n && T[i] <= now) raw = R[i++];
         v.gear = i ? G[i - 1] : 3;

@@ -93,7 +93,6 @@ class CarRunTest(unittest.TestCase):
             args = worker_args(STEPS[step], state)
             self.assertEqual(args[args.index("--smooth") + 1], level)
             self.assertIn("--pipeline", args)
-            self.assertIn("--whole-pictures", worker_args(STEPS[step], dict(state, whole="1")))
         # Run 3, S0f as logged: the worker's alarm covered one page, not eight, and killed it mid-way (rc 142).
         log = ("[hud] 82/02 up, host 0101\n[hud] page 5 at 34.3 s: fill colours 32..39 left to right, 2273 ms, 0 errors,"
                " 0 timeouts\nAlarm clock \n[car-run] rc=142\n")

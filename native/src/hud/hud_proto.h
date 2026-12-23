@@ -52,6 +52,7 @@ const uint8_t *hud_call_bytes(const hud_call *c);
 
 typedef struct {
     unsigned n;
+    unsigned together;              /* the last calls of the batch that show it: the sender lets them go only all at once; 0: none */
     hud_call call[HUD_MAX_CALLS];
 } hud_batch;
 

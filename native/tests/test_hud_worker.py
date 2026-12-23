@@ -128,7 +128,7 @@ def check_car_modes_without_dsi():
     assert r.returncode == 1 and "MOST open failed" in r.stderr, r.stderr   # the colour M band: parsed; no DSI here
     r = run("--draw-parked", "--scene", "band", "--part-bytes", "438", "--seconds", "1")
     assert r.returncode == 1 and "MOST open failed" in r.stderr, r.stderr
-    r = run("--draw-parked", "--scene", "band", "--smooth", "3", "--whole-pictures", "--seconds", "1")
+    r = run("--draw-parked", "--scene", "band", "--smooth", "3", "--seconds", "1")
     assert r.returncode == 1 and "MOST open failed" in r.stderr, r.stderr
     r = run("--draw-parked", "--scene", "band", "--smooth", "4", "--seconds", "1")
     assert r.returncode == 2                     # levels 1..3

@@ -1,26 +1,32 @@
-/* Every shape is a stroke along a line of points. A pixel's coverage is its distance to that line, so edges are smooth
- * without oversampling. All coordinates are the design's 250 x 116; straight edges lie on whole pixels: crisp, and short runs
- * in the RLE stream (the top picture must fit one call, since it goes out with nearly every frame). */
+/* The M band in the look of the BMW M cars' HUD (owner's reference 2026-12-23: BMW M's own film, story hud-polish/g80-look.md).
+ * Every shape is a stroke along a line of points. A pixel's coverage is its distance to that line, so edges are smooth without
+ * oversampling. All coordinates are the design's 250 x 116; straight edges lie on whole pixels: crisp, and short runs in RLE. */
 #include "hud_band.h"
 
 #include <math.h>
 #include <string.h>
 
-#define WHITE 0xF4F4F4u
-#define RED   0xF0302Fu
-#define YELLOW 0xE6C21Eu
-#define TRACK 0x383838u   /* the empty part of the track */
+#define WHITE  0xF4F4F4u
+#define CREAM  0xF0ECC4u
+#define RED    0xF0302Fu
+#define YELLOW 0xF2D23Cu
 #define BEND  16
 #define SNAP  0.2f
 #define MAXPT 48
 #define X8    237  /* the end of the scale */
-#define UNDER 7.0f /* the track's middle under the rail's */
-#define SEAM  32   /* the design row where the band passes from the top picture to the low one */
+#define UNDER 7.0f /* the fill's middle under the rail's; it is 6 px thick */
+
+enum { W = HUD_BAND_W, H = HUD_BAND_H_PX, PIXELS = W * H };
+enum { ART, LEVEL, FOOT, GEAR, LIGHTS, SURFACES };
+/* The terminal's order from the top: 25, 40, 39, 45, 44; 25 is in frame 23, the others in 38 [emulator, BO03 firmware, 2026-12-23]. A moving picture
+   - always fills the same box: with a new position or size the firmware can show new pixels at the old place for one redraw;
+   - is not higher than its surface (25: 27 rows, 39/40: 31, 44/45: 89): the rows below that change one redraw later, so the gear was torn on 25. */
+static const struct { uint16_t handle; int dx, dy, x, y, w, h; } k_surface[SURFACES] = {
+    { 40, 0, 0, 0, 0, 0, 0 }, { 25, 0, 0, 63, 25, 174, 7 }, { 45, -66, -27, 14, 25, 54, 42 }, { 44, -66, -27, 62, 53, 36, 33 }, { 39, 0, 0, 65, 6, 180, 12 }
+};
 
 typedef struct { float x, y; } pt;
 typedef struct { uint32_t *px; int w, h, y0; } canvas;   /* y0: the design row of the picture's first row */
-
-static const uint16_t k_surface[4] = { 39, 40, 44, 45 };   /* half * 2 + layer */
 
 static float unit(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
@@ -86,8 +92,8 @@ static float path_len(const pt *p, int n)
     return l;
 }
 
-/* The owner's reference (2026-12-22, M cluster and HUD): a thin rail with notches on top, the fill in its own track under it.
-   Both run up a flat foot, round a bend and level to 8. This gives the line that lies d px under the rail, and its length. */
+/* A thin rail with notches on top, the fill under it. Both run up a flat foot, round a bend and level to 8.
+   This gives the line that lies d px under the rail, and its length. */
 static int band_path(pt *p, float d, float *len)
 {
     pt q[MAXPT];
@@ -122,12 +128,10 @@ static float band_at(float len, int rpm)
 
 /* Glyph strokes on a 1 x 2 grid, "x y x y ...", x in hundredths, y 0..2 or 3 = just under the middle; '|' starts the next stroke. */
 static const struct { char c; const char *s; } k_glyph[] = {
-    { '0', "0 0 100 0 100 2 0 2 0 0" }, { '1', "35 0 75 0 75 2" }, { '2', "0 0 100 0 100 1 0 1 0 2 100 2" },
-    { '3', "0 0 100 0 100 2 0 2|30 1 100 1" }, { '4', "78 2 78 0 0 3 100 3" }, { '5', "100 0 0 0 0 1 100 1 100 2 0 2" },
+    { '0', "0 0 100 0 100 2 0 2 0 0" }, { '1', "35 0 76 0 76 2" }, { '2', "0 0 100 0 100 1 0 1 0 2 100 2" },
+    { '3', "0 0 100 0 100 2 0 2|31 1 100 1" }, { '4', "76 2 76 0 0 3 100 3" }, { '5', "100 0 0 0 0 1 100 1 100 2 0 2" },
     { '6', "100 0 0 0 0 2 100 2 100 1 0 1" }, { '7', "0 0 100 0 100 2" }, { '8', "0 0 100 0 100 2 0 2 0 0|0 1 100 1" },
-    { '9', "100 1 0 1 0 0 100 0 100 2 0 2" }, { 'S', "100 0 0 0 0 1 100 1 100 2 0 2" }, { 'P', "0 2 0 0 100 0 100 1 0 1" },
-    { 'O', "0 0 100 0 100 2 0 2 0 0" }, { 'R', "0 2 0 0 100 0 100 1 0 1|45 1 100 2" }, { 'T', "0 0 100 0|50 0 50 2" }, { '+', "0 1 100 1|50 0 50 2" },
-};
+    { '9', "100 1 0 1 0 0 100 0 100 2 0 2" }, };
 
 /* One stroke of a glyph with its corners rounded by r and its open ends run out by t/2. */
 static void glyph_stroke(canvas *c, const pt *q, int n, float t, uint32_t rgb)
@@ -166,7 +170,6 @@ static void glyph_stroke(canvas *c, const pt *q, int n, float t, uint32_t rgb)
 static void glyph(canvas *c, char ch, float x, float y, float w, float h, float t, uint32_t rgb)
 {
     size_t i;
-    if (y + h < (float)c->y0 || y > (float)(c->y0 + c->h)) return;
     for (i = 0; i < sizeof k_glyph / sizeof k_glyph[0]; i++)
         if (k_glyph[i].c == ch) {
             const char *s = k_glyph[i].s;
@@ -206,7 +209,7 @@ static void notch(canvas *c, const pt *rail, const pt *track, int n, float at, f
     stroke(c, p, 2, w, 0, path_len(p, 2), rgb);
 }
 
-/* How many whole pixels of the track are left to the end of the scale; -1: nothing is filled. */
+/* How many whole pixels of the fill's track are left to the end of the scale; -1: nothing is filled. */
 static int band_left(int rpm)
 {
     pt p[MAXPT];
@@ -217,139 +220,226 @@ static int band_left(int rpm)
 
 void hud_band_zones_default(hud_band_zones *z)
 {
-    z->yellow = 5500;   /* rated peak power of the stock engine, 5500..6500 */
-    z->red = 6500;
-    z->solid = 7000;    /* redline */
+    z->yellow = 6400;
+    z->red = 7000;      /* redline */
     z->shift = 6400;    /* the owner's Shift point (settings blink_rpm) */
+    z->limit = 6900;    /* the soft limiter is near 7000, the revs read there a little less */
 }
 
-/* The fixed artwork is drawn once and kept: the band empty, full, and full in the tip's red (they differ only in the track), the
-   low picture's text apart, and for every pixel its length along the track. A picture is then one pass that picks per pixel.
-   Drawing all of it each time took 8 ms on a Mac, much more on the head unit, which has other work. */
-enum { EMPTY, FULL, TIP, LAYERS, PIXELS = HUD_BAND_LOW_W * HUD_BAND_LOW_H };
+/* 0 none, 1..6 yellow, 7..9 red, 10 all red: over the limit. */
+int hud_band_lights(const hud_band_zones *z, int rpm)
+{
+    int from = z->shift - HUD_BAND_WARN_RPM, k;
+    if (rpm < from) return 0;
+    if (rpm >= z->limit) return 10;
+    if (rpm < z->shift) return 1 + (rpm - from) * 6 / HUD_BAND_WARN_RPM;
+    k = (rpm - z->shift) * 3 / (z->limit - z->shift);
+    return 7 + (k > 2 ? 2 : k);
+}
+
+/* ---- the still pictures, drawn and coded once, before the link opens ---- */
+
+typedef struct { int x, y, w, h, n; uint8_t data[HUD_BAND_STILL]; } coded;   /* cut to the drawn part; data: w, h, the pixels */
 static struct {
-    int have, gear, mode;           /* what art and text were drawn for */
-    hud_band_zones z;
-    uint32_t art[LAYERS][PIXELS], text[PIXELS], digit[PIXELS];
-    float at[PIXELS];
-} k_art[2][2];                      /* half; not hot, hot: the shift light costs no drawing */
+    int have;
+    int yellow, red;                /* the zones the artwork was drawn for */
+    float at[PIXELS], cover[PIXELS];   /* per pixel: how far along the fill's track, and how much of it the track covers */
+    float hole[PIXELS];             /* the glass in the fill: the cuts at every 1000 and around the notches */
+    coded still;                    /* the artwork */
+} k_art;
+static uint32_t g_px[PIXELS], g_mask[PIXELS];
 
-static canvas canvas_of(int half, uint32_t *px)
+/* Moves the box x, y, w, h of px (W x H) to its start. */
+static void crop(uint32_t *px, int x, int y, int w, int h)
 {
-    canvas c;
-    c.px = px;
-    c.w = half ? HUD_BAND_LOW_W : HUD_BAND_TOP_W;
-    c.h = half ? HUD_BAND_LOW_H : HUD_BAND_TOP_H;
-    c.y0 = half ? HUD_BAND_LOW_Y : HUD_BAND_TOP_Y;
-    return c;
+    int j;
+    for (j = 0; j < h; j++) memmove(&px[j * w], &px[(y + j) * W + x], (size_t)w * sizeof *px);
 }
 
-static void art_layer(int half, const hud_band_zones *z, int hot, int layer)
+/* The box of px (0xAARRGGBB, W x H), coded; w 0: the drawn part, its box found here. -1: too long. */
+static int code(uint32_t *px, int x, int y, int w, int h, coded *o, int cap)
 {
-    canvas c = canvas_of(half, k_art[half][hot].art[layer]);
-    pt rail[MAXPT], p[MAXPT], z2[MAXPT];
-    float rl, len, l2, a;
-    int i, n = band_path(rail, 0, &rl);
-    uint32_t ink = hot ? RED : WHITE;
-    memset(c.px, 0, (size_t)(c.w * c.h) * sizeof *c.px);
-    band_path(p, UNDER, &len);
-    band_path(z2, UNDER - 2, &l2);
-    if (layer == EMPTY) {
-        stroke(&c, p, n, 8, 0, len, TRACK);
-        stroke(&c, z2, n, 4, band_at(l2, z->yellow), band_at(l2, z->red), YELLOW);
-        stroke(&c, z2, n, 4, band_at(l2, z->red), l2, RED);
-    } else {
-        stroke(&c, p, n, 8, 0, len, layer == TIP ? RED : ink);
+    int n, i, end;
+    if (!w) {
+        int x0 = W, y0 = H, x1 = 0, y1 = 0;
+        for (i = 0; i < PIXELS; i++)
+            if (px[i]) {
+                if (i % W < x0) x0 = i % W;
+                if (i % W >= x1) x1 = i % W + 1;
+                if (i / W < y0) y0 = i / W;
+                y1 = i / W + 1;
+            }
+        x = x0; y = y0; w = x1 - x0; h = y1 - y0;
     }
-    for (i = 1000; i <= 8000; i += 1000) {                      /* notches, cut out of the fill */
-        float share = i % 2000 ? .5f : .85f;
-        a = band_at(rl, i) - (i == 8000 ? 1 : 0);
-        notch(&c, rail, p, n, a, share + .15f, 4, 0);
-        notch(&c, rail, p, n, a, share, 2, i >= z->solid ? RED : WHITE);
-    }
-    stroke(&c, rail, n, 2, 0, rl, WHITE);
-    stroke(&c, rail, n, 2, band_at(rl, z->solid), rl, RED);
-    if (half) memset(c.px, 0, (size_t)(SEAM - HUD_BAND_LOW_Y) * (size_t)c.w * sizeof *c.px);   /* these rows are the top picture's */
-    else memset(c.px + (SEAM - HUD_BAND_TOP_Y) * c.w, 0, (size_t)(HUD_BAND_TOP_Y + HUD_BAND_TOP_H - SEAM) * (size_t)c.w * sizeof *c.px);
+    crop(px, x, y, w, h);
+    o->x = x; o->y = y; o->w = w; o->h = h;
+    o->data[0] = o->data[2] = 0;
+    o->data[1] = (uint8_t)w;
+    o->data[3] = (uint8_t)h;
+    n = hud_rle32(px, w, h, o->data + 4, cap - 8);
+    if (n < 0) return -1;
+    for (end = 4, i = 0; i < w * h; i += o->data[end] & 127, end += o->data[end] & 128 ? 5 : 1 + 4 * o->data[end]) { }   /* behind the last pixel */
+    o->n = end / 8 * 8 + 8;          /* one zero at least, to a multiple of 8 */
+    memset(o->data + end, 0, (size_t)(o->n - end));
+    return 0;
 }
 
-/* Sizes: height - stroke (and width - stroke for T and +) is even, so middle strokes lie on whole pixels and stay sharp. */
-static void art_text(int half, int gear, hud_drive_mode mode, int hot)
+static void solid(uint32_t *px)   /* the HUD keeps 6 bits a colour; black is glass */
+{
+    int i;
+    for (i = 0; i < PIXELS; i++) px[i] = px[i] & 0xFCFCFCu ? (px[i] & 0xFCFCFCu) | 0xFF000000u : 0;
+}
+
+enum { FIELD = 19, FIELD_X = 65, FIELD_Y = 17, FIELD_ROWS = 12 };   /* a light: 16 px and a gap of 3, slanted 1 px a row */
+
+/* Rail, notches, numbers, the gaps between the lights, the thin lines of the yellow and the red zone. This picture lies on top. */
+static void draw_art(const hud_band_zones *z, uint32_t *px)
 {
     static const struct { char c; float x, y; } num[5] = { { '0', 20, 68 }, { '2', 60, 37 }, { '4', 116, 37 }, { '6', 173, 37 }, { '8', 231, 37 } };
-    canvas c = canvas_of(half, k_art[half][hot].text), g = canvas_of(half, k_art[half][hot].digit);
-    int i;
-    memset(c.px, 0, (size_t)(c.w * c.h) * sizeof *c.px);
-    for (i = 0; i < 5; i++)   /* 8 lies right of 44/45; the others go with the picture that is sent less often */
-        if (half == (num[i].c != '8')) glyph(&c, num[i].c, num[i].x, num[i].y, 10, 8, 2, WHITE);
-    if (!half) return;
-    memset(g.px, 0, (size_t)(g.w * g.h) * sizeof *g.px);
-    if (gear >= 1 && gear <= 9) glyph(&g, (char)('0' + gear), 62, 53, 36, 33, 7, hot ? RED : WHITE);
-    if (mode == HUD_MODE_SPORT || mode == HUD_MODE_SPORT_PLUS) {
-        for (i = 0; i < 5; i++) glyph(&c, "SPORT"[i], 106 + (float)i * 12, 76, 10, 10, 2, RED);
-        if (mode == HUD_MODE_SPORT_PLUS) glyph(&c, '+', 168, 77, 8, 8, 2, RED);
+    canvas c, m;
+    pt rail[MAXPT], fill[MAXPT], under[MAXPT], line[MAXPT];
+    float rl, len, l2;
+    int i, n = band_path(rail, 0, &rl);
+    c.px = px; m.px = g_mask;
+    c.w = m.w = W; c.h = m.h = H; c.y0 = m.y0 = 0;
+    memset(px, 0, sizeof g_px);
+    memset(g_mask, 0, sizeof g_mask);
+    band_path(fill, UNDER, &len);
+    band_path(under, 10, &l2);
+    for (i = 1000; i < 8000; i += 1000) {
+        float a = band_at(rl, i), share = i % 2000 ? .43f : .57f;   /* .57: down to the fill, not into it */
+        notch(&m, rail, under, n, a, 1, 2, 0xFFFFFFu);
+        notch(&m, rail, fill, n, a, share + .17f, 4, 0xFFFFFFu);
+        notch(&c, rail, fill, n, a, share, 2, WHITE);
+    }
+    notch(&c, rail, fill, n, rl - 1, .57f, 2, WHITE);
+    band_path(line, 2, &len);   /* between the rail and the fill, so the two never meet */
+    stroke(&c, line, n, 2, band_at(len, z->yellow), band_at(len, z->red) - 2, YELLOW);
+    stroke(&c, line, n, 2, band_at(len, z->red) + 2, len - 3, RED);
+    stroke(&c, rail, n, 2, 0, rl, WHITE);
+    for (i = 0; i < 5; i++) glyph(&c, num[i].c, num[i].x, num[i].y, 10, 8, 2, WHITE);
+    solid(px);
+    for (i = 0; i < PIXELS; i++) {
+        float hole = (float)(g_mask[i] & 255) / 255;
+        k_art.hole[i] = i % W >= 66 ? hole >= .5f : (float)(int)(hole * 4 + .5f) / 4;   /* sharp on the straight part, soft in the bend */
+    }
+    for (i = 0; i < 8 * FIELD_ROWS; i++) {
+        uint32_t *g = &px[(FIELD_Y - i % FIELD_ROWS) * W + FIELD_X + (i / FIELD_ROWS + 1) * FIELD + i % FIELD_ROWS - 3];
+        g[0] = g[3] = 0x80000000u;   /* half of the fields' first and last pixel */
+        g[1] = g[2] = 0xFF000000u;
     }
 }
 
-static void art_for(int half, const hud_band_zones *z, int hot, int gear, hud_drive_mode mode)
+/* The lights: one slanted bar, yellow and from the seventh field red. The gaps between the nine fields are black in the artwork, which lies on
+   top, so a light more is a small picture. */
+static void draw_lights(int lit, uint32_t *px)
 {
-    int fresh = !k_art[half][hot].have, art = fresh || z->yellow != k_art[half][hot].z.yellow || z->red != k_art[half][hot].z.red ||
-        z->solid != k_art[half][hot].z.solid, i;   /* the shift point changes no artwork */
-    if (!half) { gear = 0; mode = HUD_MODE_UNKNOWN; }   /* the top picture has neither */
-    if (art) for (i = 0; i < LAYERS; i++) art_layer(half, z, hot, i);
-    if (art || gear != k_art[half][hot].gear || (int)mode != k_art[half][hot].mode) art_text(half, gear, mode, hot);
-    if (fresh) {
-        canvas c = canvas_of(half, NULL);
+    int r, x, to = (lit > 9 ? 9 : lit) * FIELD - 3;
+    memset(px, 0, sizeof g_px);
+    if (!lit) return;
+    for (r = 0; r < FIELD_ROWS; r++)
+        for (x = 0; x <= to; x++)
+            blend(&px[(FIELD_Y - r) * W + FIELD_X + r + x], lit > 9 || x >= 6 * FIELD - 1 ? RED : YELLOW, x == 0 || x == to ? .5f : 1);
+    solid(px);
+}
+
+/* The whole bar: the fill with its cuts, 1 px of glass, then the red tip, 2 px, which no cut hides. */
+static void draw_bar(int left, uint32_t *px)
+{
+    pt p[MAXPT];
+    float len, end;
+    int i;
+    memset(px, 0, sizeof g_px);
+    if (left < 0) return;
+    band_path(p, UNDER, &len);
+    end = len - (float)left;
+    for (i = 24 * W; i < 70 * W; i++) {
+        float a = k_art.cover[i], at = k_art.at[i];
+        if (a <= 0 || at > end + 1) continue;
+        blend(&px[i], CREAM, a * unit(end - 3 - at + .5f) * (1 - k_art.hole[i]));
+        blend(&px[i], RED, a * unit(at - (end - 2) + .5f) * unit(end - at + .5f));
+    }
+    solid(px);
+}
+
+/* The bend's last position: its fill reaches the cut at 2000. */
+static int rest_left(void)
+{
+    pt p[MAXPT];
+    float len;
+    band_path(p, UNDER, &len);
+    return (int)ceilf(len - band_at(len, 2000) - 4);
+}
+
+/* The bar on two surfaces. Up to the cut at 2000 the bend (FOOT) moves; above, it rests there and the straight part (LEVEL), which lies on top, holds
+   every pixel in which the whole bar differs from the resting bend, black where its tip was. So passing the 2 is one picture, both ways. */
+static void draw_fill(int what, int left, uint32_t *px)
+{
+    static uint32_t bend[PIXELS];
+    int i, rest = rest_left();
+    draw_bar(what == FOOT && left >= 0 && left < rest ? rest : left, px);
+    if (what == FOOT) return;
+    if (left < 0 || left >= rest) { memset(px, 0, sizeof g_px); return; }
+    draw_bar(rest, bend);
+    for (i = 0; i < PIXELS; i++) px[i] = px[i] == bend[i] ? 0 : px[i] | 0xFF000000u;
+}
+
+static void draw_gear(int gear, uint32_t *px)
+{
+    canvas c;
+    c.px = px; c.w = W; c.h = H; c.y0 = 0;
+    memset(px, 0, sizeof g_px);
+    if (gear >= 1 && gear <= 9) glyph(&c, (char)('0' + gear), 62, 53, 36, 33, 7, WHITE);   /* height - stroke is even: sharp middle strokes */
+    solid(px);
+}
+
+void hud_band_prepare(const hud_band_zones *z)
+{
+    int i;
+    if (!k_art.have) {
         pt p[MAXPT];
         float len;
         int n = band_path(p, UNDER, &len);
-        for (i = 0; i < c.w * c.h; i++)
-            nearest(p, n, 0, (float)(i % c.w) + .5f, (float)(i / c.w + c.y0) + .5f, &k_art[half][hot].at[i]);
-    }
-    k_art[half][hot].have = 1;
-    k_art[half][hot].z = *z;
-    k_art[half][hot].gear = gear;
-    k_art[half][hot].mode = (int)mode;
-}
-
-/* left: band_left's value, where the fill ends. layer: ART, FILL, or both in one picture. */
-enum { ART, FILL, BOTH };
-static void draw_end(int half, int layer, const hud_band_zones *z, int left, int hot, int gear, hud_drive_mode mode, uint32_t *px)
-{
-    canvas c = canvas_of(half, px);
-    pt p[MAXPT];
-    float len, end;
-    int i, total = c.w * c.h;
-    band_path(p, UNDER, &len);
-    end = left < 0 ? 0 : len - (float)left;
-    art_for(half, z, hot, gear, mode);
-    for (i = 0; i < total; i++) {
-        uint32_t t = k_art[half][hot].text[i], e = k_art[half][hot].art[EMPTY][i], f = k_art[half][hot].art[FULL][i], v = t ? t : e;
-        float room = end - k_art[half][hot].at[i] + .5f;
-        int fill = !t && e != f && room > 0;
-        if (fill && layer != ART) {
-            blend(&v, k_art[half][hot].art[TIP][i], unit(room));
-            blend(&v, f, unit(room - 3));       /* the red tip is 3 px long */
-        } else if (layer == FILL) v = 0;
-        if (!half && hot && !fill && layer != ART && e == YELLOW && room > -3.5f) {   /* the last bit of yellow between two reds: a stray line */
-            v = RED;
-            fill = 1;
+        for (i = 0; i < PIXELS; i++) {
+            float d = nearest(p, n, 0, (float)(i % W) + .5f, (float)(i / W) + .5f, &k_art.at[i]);
+            k_art.cover[i] = unit(3 - d + .5f) * unit(k_art.at[i] + .5f);
         }
-        if (half && layer != ART && k_art[half][hot].digit[i]) v = k_art[half][hot].digit[i];
-        v &= 0xFCFCFCu;                         /* the HUD keeps 6 bits a colour; black is glass, but the fill's black covers */
-        px[i] = v || (fill && layer == FILL) ? v | 0xFF000000u : 0;
+    }
+    if (!k_art.have || z->yellow != k_art.yellow || z->red != k_art.red) {   /* the shift point changes no artwork */
+        draw_art(z, g_px);
+        code(g_px, 0, 0, 0, 0, &k_art.still, HUD_BAND_STILL);
+        k_art.yellow = z->yellow;
+        k_art.red = z->red;
+    }
+    k_art.have = 1;
+}
+
+/* The whole HUD picture as the terminal lays the surfaces over each other. */
+static void lay(uint32_t *px, const uint32_t *over)
+{
+    int i, s;
+    for (i = 0; i < PIXELS; i++) {
+        uint32_t a = over[i] >> 24, out = 0;
+        if (!a) continue;
+        for (s = 0; s < 24; s += 8) out |= ((over[i] >> s & 255) * a + (px[i] >> s & 255) * (255 - a) + 127) / 255 << s;
+        px[i] = out | 0xFF000000u;
     }
 }
 
-void hud_band_draw(int half, const hud_band_zones *z, const hud_band_values *v, uint32_t *px)
+void hud_band_compose(const hud_band_zones *z, const hud_band_values *v, uint32_t *px)
 {
-    draw_end(half, BOTH, z, band_left(v->rpm), v->rpm >= z->shift, v->gear, v->mode, px);
+    static uint32_t one[PIXELS];
+    int lit = hud_band_lights(z, v->rpm), left = band_left(v->rpm);
+    hud_band_prepare(z);
+    memset(px, 0, sizeof one);
+    draw_gear(v->gear, one); lay(px, one);
+    draw_fill(FOOT, left, one); lay(px, one);
+    draw_lights(lit, one); lay(px, one);
+    draw_art(z, one); lay(px, one);
+    draw_fill(LEVEL, left, one); lay(px, one);
 }
 
-void hud_band_layer(int half, int layer, const hud_band_zones *z, const hud_band_values *v, uint32_t *px)
-{
-    draw_end(half, layer, z, band_left(v->rpm), v->rpm >= z->shift, v->gear, v->mode, px);
-}
+/* ---- sending ---- */
 
 unsigned hud_band_depth(int level)
 {
@@ -359,138 +449,169 @@ unsigned hud_band_depth(int level)
 
 void hud_band_init(hud_band *d) { memset(d, 0, sizeof *d); }
 
-void hud_band_prepare(const hud_band_zones *z, int gear, hud_drive_mode mode)
-{
-    int half, hot;
-    for (half = 0; half < 2; half++)
-        for (hot = 0; hot < 2; hot++) art_for(half, z, hot, gear, mode);
-}
-
 void hud_band_forget(hud_band *d)
 {
-    d->have = 0;
-    memset(d->up, 0, sizeof d->up);
+    d->step = d->have = 0;
+    memset(d->len, 0, sizeof d->len);
 }
 
-/* Moves the drawn part of px (w x h) to its start: *x, *y where it was, *w, *h its size now. */
-static void crop(uint32_t *px, int *x, int *y, int *w, int *h)
+static int room_of(const hud_band *d, int most)
 {
-    int x0 = *w, y0 = *h, x1 = 0, y1 = 0, i, j;
-    for (j = 0; j < *h; j++)
-        for (i = 0; i < *w; i++)
-            if (px[j * *w + i]) {
-                if (i < x0) x0 = i;
-                if (i >= x1) x1 = i + 1;
-                if (j < y0) y0 = j;
-                y1 = j + 1;
-            }
-    if (!x1) { x0 = y0 = 0; x1 = 2; y1 = 1; }   /* nothing drawn: two clear pixels empty the surface */
-    for (j = y0; j < y1; j++) memmove(&px[(j - y0) * (x1 - x0)], &px[j * *w + x0], (size_t)(x1 - x0) * sizeof *px);
-    *x = x0; *y = y0; *w = x1 - x0; *h = y1 - y0;
+    int room = d->part && d->part < most ? d->part : most;
+    return (room - 10) / 8 * 8;
 }
 
-/* A picture is drawn when its last part is in. Two fills that change together would show different colours in between (the owner
-   saw it at the 2), so each keeps back a last part of 8 bytes; these go out back to back at the end of the frame. */
-enum { TAIL = 8 };
-typedef struct { int n; struct { uint16_t h; int x, y, parts; uint8_t type, *o; } p[2]; } tails;
-
-static int send_tails(hud_batch *b, const tails *t)
+static int part_of(hud_batch *b, int k, const coded *c, int part, int parts, uint8_t *o, int n)
 {
-    int i;
-    for (i = 0; i < t->n; i++) {
-        if (hud_bitmap_part(b, t->p[i].h, t->p[i].x, t->p[i].y, t->p[i].parts, t->p[i].parts, t->p[i].o, TAIL)) return -1;
-        t->p[i].o[6] = t->p[i].type;
+    if (hud_bitmap_part(b, k_surface[k].handle, k_surface[k].dx + c->x, k_surface[k].dy + c->y, part, parts, o, n)) return -1;
+    o[6] = 0x81;   /* cut: the size in front of the pixels */
+    return 0;
+}
+
+/* The artwork goes out piece by piece. 1: all of it is out. */
+static int art_piece(hud_batch *b, hud_band *d)
+{
+    const coded *c = &k_art.still;
+    int room = room_of(d, HUD_BAND_PIECE), at = d->chunk * room, n = c->n - at < room ? c->n - at : room;
+    uint8_t *o = d->still + d->chunk * (room + 10);
+    memcpy(o + 10, c->data + at, (size_t)n);
+    if (part_of(b, ART, c, ++d->chunk, (c->n + room - 1) / room, o, n)) return -1;
+    return at + n == c->n;
+}
+
+typedef struct { int n, k[4]; coded c[4]; } changes;
+
+/* Draws a small picture; it joins the changes when it differs from the one on the HUD. */
+static int change(hud_band *d, changes *l, int k, int value)
+{
+    coded *c = &l->c[l->n];
+    if (k == GEAR) draw_gear(value, g_px);
+    else if (k == LIGHTS) draw_lights(value, g_px);
+    else draw_fill(k, value, g_px);
+    if (code(g_px, k_surface[k].x, k_surface[k].y, k_surface[k].w, k_surface[k].h, c, HUD_BAND_BYTES)) return -1;
+    if (d->len[k] == c->n && !memcmp(d->last[k], c->data, (size_t)c->n)) return 0;
+    l->k[l->n++] = k;
+    return 0;
+}
+
+static int see(hud_batch *b, int k, int on) { return hud_set_visibility(b, k_surface[k].handle, on); }
+
+/* The changed pictures, in this order, each in one call. The terminal writes even the first part of a picture into its surface at once, and any
+   other redraw may show it (emulator, 2026-12-23): a picture in parts, or several made to finish together, can blink. So nothing visible is ever
+   sent in parts (but with --part-bytes), and run_step orders the pictures so that the HUD is true after each of them. */
+static int send_changes(hud_batch *b, hud_band *d, const changes *l)
+{
+    int i, j, at;
+    for (i = 0; i < l->n; i++) {
+        const coded *c = &l->c[i];
+        int k = l->k[i], room = room_of(d, HUD_MAX_BITMAP), parts = (c->n + room - 1) / room;
+        uint8_t *o = d->out[k][d->slot[k]];
+        for (j = 0, at = 0; j < parts; j++, at += room, o += room + 10) {
+            int take = c->n - at < room ? c->n - at : room;
+            memcpy(o + 10, c->data + at, (size_t)take);
+            if (part_of(b, k, c, j + 1, parts, o, take)) return -1;
+        }
+        memcpy(d->last[k], c->data, (size_t)c->n);
+        d->len[k] = c->n;
+        d->slot[k] = (d->slot[k] + 1) % HUD_BAND_SLOTS;
     }
     return 0;
 }
 
-/* One surface's calls. 1 added, 0 the picture is the one already there, -1 no room. */
-static int add_picture(hud_batch *b, hud_band *d, int half, int layer, const hud_band_zones *z, const hud_band_values *v, int left, int hot, tails *late)
+/* The bar: one picture; two when it jumps over the 2: up the bend first, down the straight part first, so it passes the 2 and never has a hole. */
+static int change_revs(hud_band *d, changes *l, int left, int down)
 {
-    static uint32_t px[HUD_BAND_LOW_W * HUD_BAND_LOW_H];
-    static uint8_t data[sizeof d->last[0]];
-    const int room = ((d->part ? d->part : HUD_MAX_BITMAP) - 10) / 8 * 8;
-    int n, i, parts, tail, x = 0, y = 0, cut = layer == FILL && !d->whole, k = half * 2 + layer, w = half ? HUD_BAND_LOW_W : HUD_BAND_TOP_W, hgt = half ? HUD_BAND_LOW_H : HUD_BAND_TOP_H;
-    uint8_t *o = d->out[k][d->slot[k]];
-    draw_end(half, layer, z, left, hot, v->gear, v->mode, px);
-    if (cut) {   /* type 0x81: the size in front, then the pixels; zeros up to a multiple of 8 */
-        crop(px, &x, &y, &w, &hgt);
-        data[0] = data[2] = 0;
-        data[1] = (uint8_t)w;
-        data[3] = (uint8_t)hgt;
-        n = hud_rle32(px, w, hgt, data + 4, HUD_BAND_BYTES - 8);
-        if (n > 0) { memset(data + 4 + n, 0, 4); n += 8; }
-    } else n = hud_rle32(px, w, hgt, data, HUD_BAND_BYTES);
-    if (n < 0 || n > HUD_BAND_PARTS * room) return -1;
-    if (d->up[k] && n == d->len[k] && x == d->x[k] && y == d->y[k] && !memcmp(data, d->last[k], (size_t)n)) return 0;
-    d->len[k] = n;
-    tail = late && layer == FILL && (half || late->n);   /* the level part moving alone needs none */
-    if (tail) n -= TAIL;
-    parts = (n + room - 1) / room + tail;
-    for (i = 0; i * room < n; i++, o += 10 + room) {
-        int take = n - i * room < room ? n - i * room : room;
-        memcpy(o + 10, data + i * room, (size_t)take);
-        if (hud_bitmap_part(b, k_surface[k], (half ? HUD_BAND_LOW_DX : 0) + x, (half ? 0 : HUD_BAND_TOP_Y) + y, i + 1, parts, o, take)) return -1;
-        if (cut) o[6] = 0x81;
+    return change(d, l, down ? LEVEL : FOOT, left) | change(d, l, down ? FOOT : LEVEL, left);
+}
+
+/* The first picture comes up as one: everything is sent while frame 38 is closed. */
+static int start_step(hud_batch *b, hud_band *d, const hud_band_values *v)
+{
+    static changes l;
+    int bad = 0, r;
+    l.n = 0;
+    switch (d->step) {
+    case 0:
+        d->start = *v;
+        bad = hud_set_visibility(b, HUD_BAND_FRAME, 0) | see(b, LEVEL, 0) | see(b, LIGHTS, 0);
+        d->shown = d->lit = d->chunk = 0;
+        d->step = 1;
+        /* fall through */
+    case 1:
+        r = art_piece(b, d);
+        if (r > 0) d->step = 2;
+        return bad || r < 0 ? -1 : 0;
+    case 2:
+        d->left = band_left(d->start.rpm);
+        bad = change_revs(d, &l, d->left, 0) || send_changes(b, d, &l) ||
+              see(b, ART, 1) || see(b, FOOT, 1) || see(b, GEAR, 1);
+        d->step = 3;
+        return bad ? -1 : 0;
+    default:
+        d->gear = d->start.gear;
+        bad = change(d, &l, GEAR, d->gear) || send_changes(b, d, &l) || hud_set_visibility(b, HUD_BAND_FRAME2, 1) ||
+              hud_set_visibility(b, HUD_BAND_FRAME, 1) || see(b, LEVEL, 1);
+        b->together = 2;
+        d->step = 4;
+        d->have = 1;
+        return bad ? -1 : 0;
     }
-    if (tail) {
-        memcpy(o + 10, data + n, TAIL);
-        late->p[late->n].h = k_surface[k];
-        late->p[late->n].x = (half ? HUD_BAND_LOW_DX : 0) + x;
-        late->p[late->n].y = (half ? 0 : HUD_BAND_TOP_Y) + y;
-        late->p[late->n].parts = parts;
-        late->p[late->n].type = cut ? 0x81 : 1;
-        late->p[late->n++].o = o;
-        n += TAIL;
-    }
-    if (!d->up[k] && hud_set_visibility(b, k_surface[k], 1)) return -1;
-    memcpy(d->last[k], data, (size_t)n);
-    d->x[k] = x;
-    d->y[k] = y;
-    d->up[k] = 1;
-    d->slot[k] = (d->slot[k] + 1) % HUD_BAND_SLOTS;
-    return 1;
+}
+
+static int run_step(hud_batch *b, hud_band *d, const hud_band_zones *z, const hud_band_values *v, uint32_t now, int debt)
+{
+    static changes l;
+    int left = band_left(v->rpm), lit = hud_band_lights(z, v->rpm), show, event, revs, down = left > d->left, bad = 0;
+    uint32_t flash = d->flash_ms;
+    if (d->lit == 10 && v->rpm >= z->limit - HUD_BAND_LIMIT_BACK) lit = 10;
+    if (lit == 10 && d->lit != 10) flash = now;
+    show = lit == 10 ? !((now - flash) / HUD_BAND_FLASH_MS & 1) : lit > 0;
+    event = v->gear != d->gear || show != d->shown || lit != d->lit;
+    revs = left != d->left && (lit != d->lit || (!d->hold && (event || now - d->sent_ms >= HUD_BAND_GAP_MS)));   /* lights and bar change as one */
+    if (event ? debt > HUD_BAND_EVENT_MS : !revs || debt > HUD_BAND_REVS_MS) return 0;
+    l.n = 0;
+    /* never lights over revs that do not call for them: fewer before the bar drops, more after it has risen; shown after their own picture */
+    if (down && lit && lit != d->lit) bad |= change(d, &l, LIGHTS, lit);
+    if (down) bad |= send_changes(b, d, &l) || (show != d->shown && see(b, LIGHTS, show));
+    if (down) l.n = 0;
+    if (revs) bad |= change_revs(d, &l, left, down);
+    if (v->gear != d->gear) bad |= change(d, &l, GEAR, v->gear);
+    if (!down && lit && lit != d->lit) bad |= change(d, &l, LIGHTS, lit);
+    bad |= send_changes(b, d, &l);
+    if (!down && show != d->shown) bad |= see(b, LIGHTS, show);
+    if (revs) d->left = left;
+    d->gear = v->gear;
+    d->shown = show;
+    d->lit = lit;
+    d->flash_ms = flash;
+    return bad ? -1 : 0;
 }
 
 int hud_band_frame(hud_batch *b, hud_band *d, const hud_band_zones *z, const hud_band_values *v, uint32_t now_ms)
 {
-    static const int order[4] = { 0, 2, 3, 1 };   /* the foot just before the level part: both change colour together */
-    int first = !d->have, ups = d->up[0] + d->up[1] + d->up[2] + d->up[3], left, hot, event, k, o;
     unsigned was = b->n, i;
     uint32_t cost = 0;
-    tails late = { 0, { { 0, 0, 0, 0, 0, NULL }, { 0, 0, 0, 0, 0, NULL } } };
-    if (first && !ups) d->start = *v;
-    if (first) v = &d->start;   /* one picture, although its parts leave at different times */
-    left = band_left(v->rpm);
-    hot = v->rpm >= z->shift;
-    event = first || hot != d->hot || v->gear != d->gear || (int)v->mode != d->mode;
-    if (!event && left == d->left) return 0;
-    if ((!first || ups) && ((!event && (d->hold || now_ms - d->sent_ms < HUD_BAND_GAP_MS)) ||
-                   (int32_t)(d->paid_ms - now_ms) > (event ? HUD_BAND_EVENT_MS : HUD_BAND_REVS_MS))) return 0;
-    for (o = 0; o < 4; o++)
-        if (k = order[o], first ? o == ups : event || k % 2 == FILL)   /* at the start one surface a frame: all at once is 5 KB, too long for a busy link */
-            if (add_picture(b, d, k / 2, k % 2, z, v, left, hot, first ? NULL : &late) < 0) { b->n = was; hud_band_forget(d); return -1; }
-    if (send_tails(b, &late)) { b->n = was; hud_band_forget(d); return -1; }
-    if (first && ups == 3 && hud_set_visibility(b, HUD_BAND_FRAME, 1)) { b->n = was; hud_band_forget(d); return -1; }
-    d->have = !first || ups == 3;
-    d->left = left;
-    d->hot = hot;
-    d->gear = v->gear;
-    d->mode = (int)v->mode;
-    if (b->n > was) {
-        for (i = was; i < b->n; i++) cost += b->call[i].len;
-        if ((int32_t)(now_ms - d->paid_ms) > 0 || !d->sent_ms) d->paid_ms = now_ms;
-        d->paid_ms += cost * 1000 / HUD_BAND_BYTES_PER_S;
-        d->sent_ms = now_ms ? now_ms : 1;
-    }
+    int debt = d->sent_ms ? (int32_t)(d->paid_ms - now_ms) : 0, bad;
+    hud_band_prepare(z);
+    if (d->step < 4) {
+        if (d->step && debt > HUD_BAND_REVS_MS) return 0;
+        bad = start_step(b, d, v);
+    } else bad = run_step(b, d, z, v, now_ms, debt);
+    if (bad) { b->n = was; hud_band_forget(d); return -1; }
+    if (b->n == was) return 0;
+    for (i = was; i < b->n; i++) cost += b->call[i].len;
+    if (debt <= 0) d->paid_ms = now_ms;
+    d->paid_ms += cost * 1000 / HUD_BAND_BYTES_PER_S;
+    d->sent_ms = now_ms ? now_ms : 1;
     return (int)(b->n - was);
 }
 
 int hud_band_clear(hud_batch *b, hud_band *d)
 {
-    int i, bad = hud_set_visibility(b, HUD_BAND_FRAME, 0);
-    for (i = 0; i < 4; i++) bad |= hud_set_visibility(b, k_surface[i], 0);
-    for (i = 0; i < 4; i++) bad |= hud_remove_all(b, k_surface[i]);
+    int k, bad = hud_set_visibility(b, HUD_BAND_FRAME, 0) | see(b, LEVEL, 0);   /* frame 23 stays open: the app itself uses it */
+    for (k = 0; k < SURFACES; k++) if (k != LEVEL) bad |= see(b, k, 0);
+    for (k = 0; k < SURFACES; k++) bad |= hud_remove_all(b, k_surface[k].handle);
+    b->together = b->n;
     hud_band_forget(d);
     return bad ? -1 : 0;
 }

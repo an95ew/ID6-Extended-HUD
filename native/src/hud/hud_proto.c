@@ -73,7 +73,7 @@ const char *hud_call_name(uint16_t fkt)
     }
 }
 
-void hud_batch_init(hud_batch *b) { b->n = 0; }
+void hud_batch_init(hud_batch *b) { b->n = b->together = 0; }
 
 /* Starts a call with the handle written; commit() validates it and keeps it, or drops it. */
 static hud_call *begin(hud_batch *b, uint16_t fkt, uint16_t h)
