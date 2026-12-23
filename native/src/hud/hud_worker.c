@@ -605,6 +605,26 @@ static void pump(hud_sender *s)
     hud_sender_tick(s, t);
 }
 
+/* How old the revs of a picture are when its answer comes: every picture under way has its own sample (the first drive's number took the
+   next answer, an older picture's, and so read 0.1 s where the driver saw 0.5). */
+typedef struct { uint32_t at[HUD_MAX_DEPTH + 2], last, max; unsigned n, done, failed; } lag_meter;
+
+static void lag_sent(lag_meter *m, uint32_t sample) { if (m->n < HUD_MAX_DEPTH + 2) m->at[m->n++] = sample; }
+
+static void lag_step(lag_meter *m, const hud_sender *s)
+{
+    for (; m->done != s->st.done; m->done++) {
+        if (!m->n) continue;
+        if (m->at[0]) {
+            m->last = now_ms() - m->at[0];
+            if (m->last > m->max) m->max = m->last;
+        }
+        memmove(m->at, m->at + 1, --m->n * sizeof m->at[0]);
+    }
+    if (m->failed != s->st.failed || hud_sender_idle(s)) m->n = 0;
+    m->failed = s->st.failed;
+}
+
 static void wait_idle(hud_sender *s, int ms)
 {
     uint32_t until = now_ms() + (uint32_t)ms;
@@ -688,9 +708,8 @@ static int run_car(void)
     /* each value with the time it arrived (0 = never) and its source, as the collector and the plugin's CDS feed them */
     hud_live live;
     int cur_merge = -1, layout_merge = o.geom.merge_pts;
-    uint32_t last_sample = 0, lag_sample = 0, lag_last = 0, lag_max = 0;
-    unsigned lag_done = 0;
-    int lag_wait = 0;
+    uint32_t last_sample = 0;
+    lag_meter lag;
     double rpm = 0, kph = 0;
     enum hud_most_rc rc;
     static hud_cam cams[HUD_CAM_MAX];
@@ -727,10 +746,11 @@ static int run_car(void)
     memset(&geo, 0, sizeof geo);
     apply_red(&o.pal, &pal_base, o.red ? o.red : set.red, set.cam_orange);
     hud_anim_reset(&a);
+    memset(&lag, 0, sizeof lag);
     hud_live_init(&live);
     hud_band_init(&band);
     band.part = o.part_bytes;
-    if (o.band && o.pipeline) hud_sender_set_depth(&s, hud_band_depth(o.smooth ? o.smooth : 2));   /* no --smooth: level 2, the owner's choice after car run 11 */
+    if (o.band && o.pipeline) hud_sender_set_depth(&s, hud_band_depth(o.smooth ? o.smooth : 1));   /* no --smooth: level 1, the shortest delay (first drive, 2026-12-23) */
     start = next_stats = g_t0 = now_ms();
     cpu0 = clock();
 
@@ -962,6 +982,7 @@ static int run_car(void)
             }
             hud_anim_step(&a, rpm, t);
             pump(&s);
+            lag_step(&lag, &s);
             if (hud_sender_ready(&s)) {
                 if (o.band) {
                     if (band_bad != s.st.errors + s.st.timeouts) {   /* a refused or lost picture: send all of it again */
@@ -979,18 +1000,19 @@ static int run_car(void)
                     if (band_quiet && (int32_t)(band_quiet - t) > 0) { scene = HUD_SCENE_NONE; cam_mode = 0; }
                     else band_quiet = 0;
                     hud_batch_init(&b);
-                    if (hud_band_cam(&b, &band, &zones, cam_mode ? cam_limit : 0, cam_dist, set.cam_dist, set.cam_orange, t) > 0)
+                    if (hud_band_cam(&b, &band, &zones, cam_mode ? cam_limit : 0, cam_dist, set.cam_dist, set.cam_orange, t) > 0) {
                         hud_sender_submit(&s, &b, now_ms());
-                    else if (scene == HUD_SCENE_RPM) {
+                        lag_sent(&lag, 0);
+                    } else if (scene == HUD_SCENE_RPM) {
                         hud_band_values v;
-                        v.rpm = (int)a.rpm;
+                        v.rpm = (int)rpm;   /* the car's own value: the easing of hud_anim_step showed it ~80 ms later */
                         v.gear = a.gear;
                         zones.shift = set.blink_rpm;
                         band.hold = hud_sender_waiting_ms(&s, now_ms()) > HUD_BAND_HOLD_MS;
                         if (hud_band_frame(&b, &band, &zones, &v, t) > 0) {
                             hud_sender_submit(&s, &b, now_ms());   /* drawing takes time: t is already old */
                             drawn = 1;
-                            if (o.mode == M_LIVE && a.have && !lag_wait) { lag_sample = last_sample; lag_done = s.st.done; lag_wait = 1; }
+                            lag_sent(&lag, o.mode == M_LIVE ? last_sample : 0);
                         }
                     } else if (drawn) {
                         hud_band_clear(&b, &band);
@@ -1020,7 +1042,7 @@ static int run_car(void)
                             hud_sender_submit(&s, &b, t);
                             blink_drawn(&a, &blink);
                             /* lag: from the revs' sample to this frame's last answer */
-                            if (o.mode == M_LIVE && a.have && !lag_wait) { lag_sample = last_sample; lag_done = s.st.done; lag_wait = 1; }
+                            lag_sent(&lag, o.mode == M_LIVE ? last_sample : 0);
                         }
                         last_key = k;
                         have_key = drawn = 1;
@@ -1033,16 +1055,11 @@ static int run_car(void)
                     drawn = have_key = 0;
                 }
             }
-            if (lag_wait && s.st.done > lag_done) {
-                lag_last = now_ms() - lag_sample;
-                if (lag_last > lag_max) lag_max = lag_last;
-                lag_wait = 0;
-            } else if (lag_wait && hud_sender_idle(&s)) lag_wait = 0;   /* that frame failed */
             if ((int32_t)(t - next_stats) >= 0) {
                 fprintf(stderr, "[hud] rpm %.0f gear %d: batches %u done %u replaced %u failed %u, calls %u answers %u "
                         "errors %u timeouts %u strays %u, batch %u ms (max %u), lag %u ms (max %u), gear raw %d mode %s\n",
                         a.rpm, a.gear, s.st.batches, s.st.done, s.st.replaced, s.st.failed, s.st.calls, s.st.answers,
-                        s.st.errors, s.st.timeouts, s.st.strays, s.st.last_batch_ms, s.st.max_batch_ms, lag_last, lag_max,
+                        s.st.errors, s.st.timeouts, s.st.strays, s.st.last_batch_ms, s.st.max_batch_ms, lag.last, lag.max,
                         live.gear_raw, mode_name(hud_live_mode(&live, t)));
                 next_stats = t + 2000;
             }

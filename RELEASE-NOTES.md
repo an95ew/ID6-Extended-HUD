@@ -17,7 +17,8 @@ a release.
 - Drawn in colour beside the gear, in the same place with and without the band. The camera is red; tick **Orange camera warning** for orange.
 
 **Known limits**
-- Checked parked on the reference car and in the emulated display, not yet on a drive.
+- The band trails the engine a little: about 0.25 s typically and 0.4 s when the head unit is busy (measured on the reference car).
+- Driven on the reference car up to 2,900 rpm without errors; the shift lights are not yet checked on the road.
 - The warning is not yet checked by driving past a camera.
 
 ## 0.0.2 (2026-11-21)

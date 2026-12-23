@@ -730,7 +730,7 @@ static void test_app(void) {
     assert(!strcmp(argv[0], HUD_APP_DIR "/hud-sportbar-qnx"));
     for (i = 1; i < argc - 1; i++) {
         if (!strcmp(argv[i], "--scene")) { assert(!strcmp(argv[i + 1], "band")); found |= 1; }
-        if (!strcmp(argv[i], "--smooth")) { assert(!strcmp(argv[i + 1], "2")); found |= 16; }   /* the owner's choice, car run 11 */
+        if (!strcmp(argv[i], "--smooth")) { assert(!strcmp(argv[i + 1], "1")); found |= 16; }   /* the shortest delay, first drive 2026-12-23 */
         if (!strcmp(argv[i], "--pipeline")) found |= 32;                          /* car run 6 W5 */
         assert(strcmp(argv[i], "--in-flight") && strcmp(argv[i], "--merge"));   /* settings.txt tunes these live */
         if (!strcmp(argv[i], "--collector")) { assert(!strcmp(argv[i + 1], HUD_APP_DIR "/shift-deck-qnx")); found |= 2; }

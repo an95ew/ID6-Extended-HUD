@@ -26,7 +26,7 @@ enum {
        queue runs into the 1.5 s answer timeout. Every byte sent is a debt paid off at that rate; the revs stop while it is above REVS_MS, a new
        gear or light above EVENT_MS. Loads: skill system-limits, band_replay.c. */
     HUD_BAND_GAP_MS = 100, HUD_BAND_BYTES_PER_S = 6000, HUD_BAND_REVS_MS = 200, HUD_BAND_EVENT_MS = 300,
-    HUD_BAND_HOLD_MS = 600,      /* a call waits this long (normal: 250-400): the link is busy, so the revs leave it alone */
+    HUD_BAND_HOLD_MS = 120,      /* a call waits this long: the car is busy, and revs queued now would only show late (first drive, 2026-12-23: 0.5 s) */
     HUD_BAND_WARN_RPM = 700,     /* the first yellow light, before the shift point */
     HUD_BAND_LIMIT_BACK = 100,   /* the flashing ends this far under the limit */
     HUD_BAND_FLASH_MS = 200,     /* on, off: two updates of the revs each, so the rhythm is even */

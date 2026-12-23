@@ -51,7 +51,7 @@ On that canvas each frame sends `ImageRemoveAllItems` on the back buffer, sets t
 
 The **Sport Bar** is a colour band from 0 to 8,000 RPM with the current gear under it. It displays only when the engine is running and the transmission is in D, S, or M (including idle). With the engine off or in P, N, or R it stays clear. Gear data comes strictly from CDS `driving.gear` and is never estimated from RPM and speed; unmapped raw values are treated as non-drive states. Shift lights come on above the band: yellow from 700 RPM before the configured **Shift point** (`6,200–6,600` RPM, default `6,400`), red from it, all red and flashing over the limit. The **speed-camera warning** sits beside the gear, and shows in the same place when the band is off.
 
-**Picture rate and load.** The worker sends one call per visible picture, at most 10 a second and 6 KB/s on average, with 3 under way (`--smooth 2`). Parked on the reference car: 8.2 pictures/s, 5.2 KB/s, 7.6 % of one core in a simulated pull. After every third failure it stays dark for 30 s before trying again.
+**Picture rate and load.** The worker sends one call per visible picture, at most 10 a second and 6 KB/s on average, with at most 2 under way (`--smooth 1`), the second only when the first has waited less than 120 ms, so a busy head unit gets the newest revs instead of a queue of old ones. The revs are drawn as the car sends them, without easing. Parked on the reference car: 8.2 pictures/s, 5.2 KB/s, 7.6 % of one core in a simulated pull. After every third failure it stays dark for 30 s before trying again.
 
 ## iDrive Menu
 

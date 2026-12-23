@@ -96,10 +96,10 @@ const char *hud_app_conflict(const char *plugins_dir)
 
 int hud_app_worker_argv(const char *dir, const char *gateway, char *buf, size_t cap, const char **argv, int max)
 {
-    /* The colour M band with the camera warning (owner, 2026-12-23), level 2 of its smoothness. in_flight comes from settings.txt.
+    /* The colour M band with the camera warning (owner, 2026-12-23), level 1: two pictures under way at most, the shortest delay. in_flight comes from settings.txt.
        The split Sport Bar before it stays in the worker (--layout split ...: git log of this list). */
     static const char *const k_fixed[] = {
-        "--draw-live", "--scene", "band", "--smooth", "2", "--most-inst", "2", "--udp-port", "42873", "--pipeline",
+        "--draw-live", "--scene", "band", "--smooth", "1", "--most-inst", "2", "--udp-port", "42873", "--pipeline",
     };
     const char *paths[4];
     size_t used = 0, i;

@@ -52,7 +52,7 @@ Its pictures follow three rules, learned on the emulated firmware (run parked on
 
 The camera and its sign go out in parts while hidden, are shown with one call, then the distance bar follows; on the way out the bar goes first.
 
-Surfaces: `40` artwork, `39` lights and straight part, `45` bend, `44` gear, `25` camera and sign, `24` distance bar (own frame `23`). Load: 1.6–1.9 KB/s on a normal drive, 5.5 KB/s in a hard one, held to 6 KB/s on average (the vehicle takes about 7.7 KB/s) and 10 pictures/s, because the head unit and the MOST bus are shared with every other function of the car. `--smooth 1|2|3` lets 2, 3 or 5 pictures be under way at once; look and budget stay the same; without the option it is level 2 (the owner's choice: parked on the vehicle the levels gave 7.7, 8.2 and 8.1 pictures/s at 4.7, 5.2 and 5.2 KB/s, without errors).
+Surfaces: `40` artwork, `39` lights and straight part, `45` bend, `44` gear, `25` camera and sign, `24` distance bar (own frame `23`). Load: 1.6–1.9 KB/s on a normal drive, 5.5 KB/s in a hard one, held to 6 KB/s on average (the vehicle takes about 7.7 KB/s) and 10 pictures/s, because the head unit and the MOST bus are shared with every other function of the car. `--smooth 1|2|3` lets 2, 3 or 5 pictures be under way at once; look and budget stay the same; without the option it is level 1, which the app uses: on the first drive level 2 trailed the engine by about 0.5 s (driver, and a replay of the drive), because waiting pictures queued. Parked on the vehicle the levels gave 7.7, 8.2 and 8.1 pictures/s at 4.7, 5.2 and 5.2 KB/s, without errors.
 
 ## Throughput and Protocol Limits
 
@@ -78,7 +78,7 @@ The Sport Bar of releases up to 0.0.2, still in the worker, uses the split layou
 - **Fill styling:** The complete 12-segment track renders in dim grey (`3`), while active segments up to the current RPM fill in white (`4`) matching the factory speed readout. At `shift_rpm`, all segments are lit; past `blink_rpm` (`6,200–6,600` RPM, default `6,400`), only the gear digit blinks.
 - **Lower row:** Gear indicator aligned to the left edge of the bar (shown in D/S/M only; hidden in P/N/R) and numeric RPM aligned to the right edge (rounded to the nearest 50 RPM, 4/5 of gear height), both in white (`4`).
 - **Single-polygon digits:** Each digit is encoded as a single polygon on a 3×5 grid; enclosed counters (`0`, `6`, `8`, `9`) use horizontal keyhole bridges so each digit requires only one MOST call. Redraws occur only when the visual state key (active segments, peak, gear, readout, or blink phase) changes.
-- **Worker arguments of 0.0.2** (0.0.3 starts `--draw-live --scene band --smooth 2 --most-inst 2 --udp-port 42873 --pipeline`):
+- **Worker arguments of 0.0.2** (0.0.3 starts `--draw-live --scene band --smooth 1 --most-inst 2 --udp-port 42873 --pipeline`):
   ```text
   --draw-live --layout split --flash-ms 0 --palette 3,4,3,4,3,4,4 --shift-colour 4 --backs fill --most-inst 2 --handles 31,32 --canvas 120x72 --container 23 --udp-port 42873 --pipeline
   ```

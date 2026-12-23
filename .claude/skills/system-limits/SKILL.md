@@ -81,9 +81,13 @@ longer queue runs into the 1.5 s answer timeout. Don't raise it. The table above
 | Non-stop pull | 4.6/s, 4.4 KB/s | 5.6/s, 5.3 KB/s | 5.8/s, 5.4 KB/s (worst second 8.9 KB) |
 | **On the vehicle**, parked, simulated pull, 30 s | 7.7/s, 4.7 KB/s, 6.9 % CPU | 8.2/s, 5.2 KB/s, 7.6 % | 8.1/s, 5.2 KB/s, 7.6 % |
 
-On the vehicle the process with the MOST server (`HUJacintoStage1`) took ~2.7 % CPU at rest and ~5.7 % while the band drew. Level 2 is the default.
+On the vehicle the process with the MOST server (`HUJacintoStage1`) took ~2.7 % CPU at rest and ~5.7 % while the band drew. Level 1 is the default since the first drive.
 
-The revs arrive ~10 times a second, so more than 10 pictures a second would be invented motion. When an answer takes over 600 ms the revs pause (`HUD_BAND_HOLD_MS`).
+The revs arrive ~10 times a second, so more than 10 pictures a second would be invented motion. While a call has waited over 120 ms the revs pause (`HUD_BAND_HOLD_MS`).
+
+**Delay** (first drive with the band, 2026-12-23; timed calls of runs 10 and 11): a picture is answered after **~40 ms + bytes / 7.7 KB/s**, one after another; show/hide calls take ~250 ms. While driving
+the car is slower: median 185 ms, 90 % within 460 ms, 1.1 s at worst. A model with a random extra wait (mean 60 ms) matches that and gave a delay of 460 ms for level 2 with eased revs, where the driver
+saw ~0.5 s; with raw revs, 2 under way and the 120 ms pause it gives ~290 ms at the same pictures/s and bytes/s. **A queue is delay**: check the delay, not only pictures/s, before allowing more under way.
 The worker ends every drawing run with `[hud] load: … % of one core, … B/s`: read it on the car, not on the Mac.
 
 **Rules of thumb:** stay under **~75 calls/s** and **6 fps** (proven); a change that keeps the pipe saturated while cruising (not only during a pull) is a new load class and needs the car check. Rerun with RTT 200 and 300 to see the sensitivity.
