@@ -230,7 +230,7 @@ enum { EMPTY, FULL, TIP, LAYERS, PIXELS = HUD_BAND_LOW_W * HUD_BAND_LOW_H };
 static struct {
     int have, gear, mode;           /* what art and text were drawn for */
     hud_band_zones z;
-    uint32_t art[LAYERS][PIXELS], text[PIXELS];
+    uint32_t art[LAYERS][PIXELS], text[PIXELS], digit[PIXELS];
     float at[PIXELS];
 } k_art[2][2];                      /* half; not hot, hot: the shift light costs no drawing */
 
@@ -265,27 +265,29 @@ static void art_layer(int half, const hud_band_zones *z, int hot, int layer)
         float share = i % 2000 ? .5f : .85f;
         a = band_at(rl, i) - (i == 8000 ? 1 : 0);
         notch(&c, rail, p, n, a, share + .15f, 4, 0);
-        notch(&c, rail, p, n, a, share, 2, i >= z->solid ? RED : ink);
+        notch(&c, rail, p, n, a, share, 2, i >= z->solid ? RED : WHITE);
     }
-    stroke(&c, rail, n, 2, 0, rl, ink);
+    stroke(&c, rail, n, 2, 0, rl, WHITE);
     stroke(&c, rail, n, 2, band_at(rl, z->solid), rl, RED);
     if (half) memset(c.px, 0, (size_t)(SEAM - HUD_BAND_LOW_Y) * (size_t)c.w * sizeof *c.px);   /* these rows are the top picture's */
     else memset(c.px + (SEAM - HUD_BAND_TOP_Y) * c.w, 0, (size_t)(HUD_BAND_TOP_Y + HUD_BAND_TOP_H - SEAM) * (size_t)c.w * sizeof *c.px);
 }
 
+/* Sizes: height - stroke (and width - stroke for T and +) is even, so middle strokes lie on whole pixels and stay sharp. */
 static void art_text(int half, int gear, hud_drive_mode mode, int hot)
 {
     static const struct { char c; float x, y; } num[5] = { { '0', 20, 68 }, { '2', 60, 37 }, { '4', 116, 37 }, { '6', 173, 37 }, { '8', 231, 37 } };
-    canvas c = canvas_of(half, k_art[half][hot].text);
+    canvas c = canvas_of(half, k_art[half][hot].text), g = canvas_of(half, k_art[half][hot].digit);
     int i;
     memset(c.px, 0, (size_t)(c.w * c.h) * sizeof *c.px);
     for (i = 0; i < 5; i++)   /* 8 lies right of 44/45; the others go with the picture that is sent less often */
         if (half == (num[i].c != '8')) glyph(&c, num[i].c, num[i].x, num[i].y, 10, 8, 2, WHITE);
     if (!half) return;
-    if (gear >= 1 && gear <= 9) glyph(&c, (char)('0' + gear), 62, 53, 36, 32, 7, hot ? RED : WHITE);
+    memset(g.px, 0, (size_t)(g.w * g.h) * sizeof *g.px);
+    if (gear >= 1 && gear <= 9) glyph(&g, (char)('0' + gear), 62, 53, 36, 33, 7, hot ? RED : WHITE);
     if (mode == HUD_MODE_SPORT || mode == HUD_MODE_SPORT_PLUS) {
-        for (i = 0; i < 5; i++) glyph(&c, "SPORT"[i], 106 + (float)i * 11, 76, 9, 9, 2, RED);
-        if (mode == HUD_MODE_SPORT_PLUS) glyph(&c, '+', 162, 77, 8, 8, 2, RED);
+        for (i = 0; i < 5; i++) glyph(&c, "SPORT"[i], 106 + (float)i * 12, 76, 10, 10, 2, RED);
+        if (mode == HUD_MODE_SPORT_PLUS) glyph(&c, '+', 168, 77, 8, 8, 2, RED);
     }
 }
 
@@ -329,6 +331,11 @@ static void draw_end(int half, int layer, const hud_band_zones *z, int left, int
             blend(&v, k_art[half][hot].art[TIP][i], unit(room));
             blend(&v, f, unit(room - 3));       /* the red tip is 3 px long */
         } else if (layer == FILL) v = 0;
+        if (!half && hot && !fill && layer != ART && e == YELLOW && room > -3.5f) {   /* the last bit of yellow between two reds: a stray line */
+            v = RED;
+            fill = 1;
+        }
+        if (half && layer != ART && k_art[half][hot].digit[i]) v = k_art[half][hot].digit[i];
         v &= 0xFCFCFCu;                         /* the HUD keeps 6 bits a colour; black is glass, but the fill's black covers */
         px[i] = v || (fill && layer == FILL) ? v | 0xFF000000u : 0;
     }
@@ -342,6 +349,12 @@ void hud_band_draw(int half, const hud_band_zones *z, const hud_band_values *v, 
 void hud_band_layer(int half, int layer, const hud_band_zones *z, const hud_band_values *v, uint32_t *px)
 {
     draw_end(half, layer, z, band_left(v->rpm), v->rpm >= z->shift, v->gear, v->mode, px);
+}
+
+unsigned hud_band_depth(int level)
+{
+    static const unsigned depth[HUD_BAND_LEVELS] = { 2, 3, 5 };
+    return depth[level < 1 ? 0 : level > HUD_BAND_LEVELS ? HUD_BAND_LEVELS - 1 : level - 1];
 }
 
 void hud_band_init(hud_band *d) { memset(d, 0, sizeof *d); }
@@ -359,27 +372,81 @@ void hud_band_forget(hud_band *d)
     memset(d->up, 0, sizeof d->up);
 }
 
+/* Moves the drawn part of px (w x h) to its start: *x, *y where it was, *w, *h its size now. */
+static void crop(uint32_t *px, int *x, int *y, int *w, int *h)
+{
+    int x0 = *w, y0 = *h, x1 = 0, y1 = 0, i, j;
+    for (j = 0; j < *h; j++)
+        for (i = 0; i < *w; i++)
+            if (px[j * *w + i]) {
+                if (i < x0) x0 = i;
+                if (i >= x1) x1 = i + 1;
+                if (j < y0) y0 = j;
+                y1 = j + 1;
+            }
+    if (!x1) { x0 = y0 = 0; x1 = 2; y1 = 1; }   /* nothing drawn: two clear pixels empty the surface */
+    for (j = y0; j < y1; j++) memmove(&px[(j - y0) * (x1 - x0)], &px[j * *w + x0], (size_t)(x1 - x0) * sizeof *px);
+    *x = x0; *y = y0; *w = x1 - x0; *h = y1 - y0;
+}
+
+/* A picture is drawn when its last part is in. Two fills that change together would show different colours in between (the owner
+   saw it at the 2), so each keeps back a last part of 8 bytes; these go out back to back at the end of the frame. */
+enum { TAIL = 8 };
+typedef struct { int n; struct { uint16_t h; int x, y, parts; uint8_t type, *o; } p[2]; } tails;
+
+static int send_tails(hud_batch *b, const tails *t)
+{
+    int i;
+    for (i = 0; i < t->n; i++) {
+        if (hud_bitmap_part(b, t->p[i].h, t->p[i].x, t->p[i].y, t->p[i].parts, t->p[i].parts, t->p[i].o, TAIL)) return -1;
+        t->p[i].o[6] = t->p[i].type;
+    }
+    return 0;
+}
+
 /* One surface's calls. 1 added, 0 the picture is the one already there, -1 no room. */
-static int add_picture(hud_batch *b, hud_band *d, int half, int layer, const hud_band_zones *z, const hud_band_values *v, int left, int hot)
+static int add_picture(hud_batch *b, hud_band *d, int half, int layer, const hud_band_zones *z, const hud_band_values *v, int left, int hot, tails *late)
 {
     static uint32_t px[HUD_BAND_LOW_W * HUD_BAND_LOW_H];
     static uint8_t data[sizeof d->last[0]];
     const int room = ((d->part ? d->part : HUD_MAX_BITMAP) - 10) / 8 * 8;
-    int n, i, parts, k = half * 2 + layer, w = half ? HUD_BAND_LOW_W : HUD_BAND_TOP_W, hgt = half ? HUD_BAND_LOW_H : HUD_BAND_TOP_H;
+    int n, i, parts, tail, x = 0, y = 0, cut = layer == FILL && !d->whole, k = half * 2 + layer, w = half ? HUD_BAND_LOW_W : HUD_BAND_TOP_W, hgt = half ? HUD_BAND_LOW_H : HUD_BAND_TOP_H;
     uint8_t *o = d->out[k][d->slot[k]];
     draw_end(half, layer, z, left, hot, v->gear, v->mode, px);
-    n = hud_rle32(px, w, hgt, data, HUD_BAND_BYTES);
+    if (cut) {   /* type 0x81: the size in front, then the pixels; zeros up to a multiple of 8 */
+        crop(px, &x, &y, &w, &hgt);
+        data[0] = data[2] = 0;
+        data[1] = (uint8_t)w;
+        data[3] = (uint8_t)hgt;
+        n = hud_rle32(px, w, hgt, data + 4, HUD_BAND_BYTES - 8);
+        if (n > 0) { memset(data + 4 + n, 0, 4); n += 8; }
+    } else n = hud_rle32(px, w, hgt, data, HUD_BAND_BYTES);
     if (n < 0 || n > HUD_BAND_PARTS * room) return -1;
-    if (d->up[k] && n == d->len[k] && !memcmp(data, d->last[k], (size_t)n)) return 0;
-    parts = (n + room - 1) / room;
-    for (i = 0; i < parts; i++, o += 10 + room) {
+    if (d->up[k] && n == d->len[k] && x == d->x[k] && y == d->y[k] && !memcmp(data, d->last[k], (size_t)n)) return 0;
+    d->len[k] = n;
+    tail = late && layer == FILL && (half || late->n);   /* the level part moving alone needs none */
+    if (tail) n -= TAIL;
+    parts = (n + room - 1) / room + tail;
+    for (i = 0; i * room < n; i++, o += 10 + room) {
         int take = n - i * room < room ? n - i * room : room;
         memcpy(o + 10, data + i * room, (size_t)take);
-        if (hud_bitmap_part(b, k_surface[k], half ? HUD_BAND_LOW_DX : 0, half ? 0 : HUD_BAND_TOP_Y, i + 1, parts, o, take)) return -1;
+        if (hud_bitmap_part(b, k_surface[k], (half ? HUD_BAND_LOW_DX : 0) + x, (half ? 0 : HUD_BAND_TOP_Y) + y, i + 1, parts, o, take)) return -1;
+        if (cut) o[6] = 0x81;
+    }
+    if (tail) {
+        memcpy(o + 10, data + n, TAIL);
+        late->p[late->n].h = k_surface[k];
+        late->p[late->n].x = (half ? HUD_BAND_LOW_DX : 0) + x;
+        late->p[late->n].y = (half ? 0 : HUD_BAND_TOP_Y) + y;
+        late->p[late->n].parts = parts;
+        late->p[late->n].type = cut ? 0x81 : 1;
+        late->p[late->n++].o = o;
+        n += TAIL;
     }
     if (!d->up[k] && hud_set_visibility(b, k_surface[k], 1)) return -1;
     memcpy(d->last[k], data, (size_t)n);
-    d->len[k] = n;
+    d->x[k] = x;
+    d->y[k] = y;
     d->up[k] = 1;
     d->slot[k] = (d->slot[k] + 1) % HUD_BAND_SLOTS;
     return 1;
@@ -387,17 +454,25 @@ static int add_picture(hud_batch *b, hud_band *d, int half, int layer, const hud
 
 int hud_band_frame(hud_batch *b, hud_band *d, const hud_band_zones *z, const hud_band_values *v, uint32_t now_ms)
 {
-    int left = band_left(v->rpm), hot = v->rpm >= z->shift, first = !d->have, k;
+    static const int order[4] = { 0, 2, 3, 1 };   /* the foot just before the level part: both change colour together */
+    int first = !d->have, ups = d->up[0] + d->up[1] + d->up[2] + d->up[3], left, hot, event, k, o;
     unsigned was = b->n, i;
-    int event = first || hot != d->hot || v->gear != d->gear || (int)v->mode != d->mode;
     uint32_t cost = 0;
+    tails late = { 0, { { 0, 0, 0, 0, 0, NULL }, { 0, 0, 0, 0, 0, NULL } } };
+    if (first && !ups) d->start = *v;
+    if (first) v = &d->start;   /* one picture, although its parts leave at different times */
+    left = band_left(v->rpm);
+    hot = v->rpm >= z->shift;
+    event = first || hot != d->hot || v->gear != d->gear || (int)v->mode != d->mode;
     if (!event && left == d->left) return 0;
-    if (!first && ((!event && now_ms - d->sent_ms < HUD_BAND_GAP_MS) ||
+    if ((!first || ups) && ((!event && (d->hold || now_ms - d->sent_ms < HUD_BAND_GAP_MS)) ||
                    (int32_t)(d->paid_ms - now_ms) > (event ? HUD_BAND_EVENT_MS : HUD_BAND_REVS_MS))) return 0;
-    for (k = 0; k < 4; k++)
-        if ((event || k % 2 == FILL) && add_picture(b, d, k / 2, k % 2, z, v, left, hot) < 0) { b->n = was; hud_band_forget(d); return -1; }
-    if (first && hud_set_visibility(b, HUD_BAND_FRAME, 1)) { b->n = was; hud_band_forget(d); return -1; }
-    d->have = 1;
+    for (o = 0; o < 4; o++)
+        if (k = order[o], first ? o == ups : event || k % 2 == FILL)   /* at the start one surface a frame: all at once is 5 KB, too long for a busy link */
+            if (add_picture(b, d, k / 2, k % 2, z, v, left, hot, first ? NULL : &late) < 0) { b->n = was; hud_band_forget(d); return -1; }
+    if (send_tails(b, &late)) { b->n = was; hud_band_forget(d); return -1; }
+    if (first && ups == 3 && hud_set_visibility(b, HUD_BAND_FRAME, 1)) { b->n = was; hud_band_forget(d); return -1; }
+    d->have = !first || ups == 3;
     d->left = left;
     d->hot = hot;
     d->gear = v->gear;

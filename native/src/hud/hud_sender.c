@@ -8,6 +8,7 @@ void hud_sender_init(hud_sender *s, hud_send_fn send, void *u)
     s->send = send;
     s->u = u;
     s->window = HUD_IN_FLIGHT;
+    s->depth = 1;
 }
 
 void hud_sender_set_window(hud_sender *s, unsigned n)
@@ -15,7 +16,18 @@ void hud_sender_set_window(hud_sender *s, unsigned n)
     s->window = n < 1 ? 1 : n > HUD_MAX_IN_FLIGHT ? HUD_MAX_IN_FLIGHT : n;
 }
 
-void hud_sender_set_pipeline(hud_sender *s, int on) { s->pipeline = on != 0; }
+void hud_sender_set_pipeline(hud_sender *s, int on) { s->depth = on ? 2 : 1; }
+
+void hud_sender_set_depth(hud_sender *s, unsigned n) { s->depth = n < 1 ? 1 : n > HUD_MAX_DEPTH ? HUD_MAX_DEPTH : n; }
+
+uint32_t hud_sender_waiting_ms(const hud_sender *s, uint32_t now_ms)
+{
+    uint32_t most = 0;
+    unsigned i;
+    for (i = 0; i < s->nflight; i++)
+        if (now_ms - s->flight[i].at > most) most = now_ms - s->flight[i].at;
+    return most;
+}
 
 static void take_next(hud_sender *s, uint32_t now)
 {
@@ -24,28 +36,28 @@ static void take_next(hud_sender *s, uint32_t now)
     s->have_next = 0;
     s->have_cur = 1;
     s->started = now;
+    s->seq++;
     s->st.batches++;
 }
 
 static void start_next(hud_sender *s, uint32_t now)
 {
     /* the old frame's calls leave the flight list either way; late answers count as strays */
-    s->have_cur = s->have_tail = 0;
+    s->have_cur = 0;
+    s->ntail = 0;
     s->sent = s->answered = 0;
     s->nflight = 0;
     if (!s->have_next) return;
     take_next(s, now);
 }
 
-/* Pipelining: cur is all sent, so it becomes the tail and the waiting batch starts. */
+/* Pipelining: cur is all sent, so it becomes a tail and the waiting batch starts. */
 static void overlap(hud_sender *s, uint32_t now)
 {
-    unsigned i;
-    for (i = 0; i < s->nflight; i++) s->flight[i].tail = 1;
-    s->have_tail = 1;
-    s->tail_n = s->cur.n;
-    s->tail_answered = s->answered;
-    s->tail_started = s->started;
+    s->tail[s->ntail].n = s->cur.n;
+    s->tail[s->ntail].answered = s->answered;
+    s->tail[s->ntail].started = s->started;
+    s->tail[s->ntail++].seq = s->seq;
     take_next(s, now);
 }
 
@@ -62,24 +74,24 @@ void hud_sender_submit(hud_sender *s, const hud_batch *b, uint32_t now_ms)
     if (s->have_next) s->st.replaced++;
     s->next = *b;
     s->have_next = 1;
-    if (!s->have_cur && !s->have_tail) start_next(s, now_ms);
-    else if (!s->have_cur) take_next(s, now_ms);   /* pipelining: the tail's calls stay in flight */
+    if (!s->have_cur && !s->ntail) start_next(s, now_ms);
+    else if (!s->have_cur) take_next(s, now_ms);   /* pipelining: the tails' calls stay in flight */
     hud_sender_tick(s, now_ms);
 }
 
 static void finish(hud_sender *s, uint32_t now, int failed)
 {
     if (failed) {
-        s->st.failed += 1u + (unsigned)s->have_tail;   /* a timeout drops both overlapping frames */
+        s->st.failed += 1u + s->ntail;   /* a timeout drops all overlapping frames */
         start_next(s, now);
         return;
     }
     done_ms(s, now - s->started);
-    if (!s->have_tail) {
+    if (!s->ntail) {
         start_next(s, now);
         return;
     }
-    /* cur done before the tail (answers out of order): keep the tail's calls in flight */
+    /* cur done before a tail (answers out of order): keep the tails' calls in flight */
     s->have_cur = 0;
     s->sent = s->answered = 0;
     if (s->have_next) take_next(s, now);
@@ -95,21 +107,23 @@ void hud_sender_answer(hud_sender *s, uint16_t fkt, uint8_t op, const uint8_t *p
     if (!ok && op != 0x9 && op != 0xF) return;
     for (i = 0; i < s->nflight; i++)
         if (s->flight[i].fkt == fkt && s->flight[i].handle == h) break;
-    if ((!s->have_cur && !s->have_tail) || i == s->nflight) {
+    if ((!s->have_cur && !s->ntail) || i == s->nflight) {
         s->st.strays++;
         return;
     }
     {
-        int tail = s->flight[i].tail;
+        uint8_t seq = s->flight[i].seq;
         memmove(&s->flight[i], &s->flight[i + 1], (s->nflight - i - 1) * sizeof s->flight[0]);
         s->nflight--;
         s->st.answers++;
         if (!ok) s->st.errors++;
-        if (tail) {
-            if (++s->tail_answered == s->tail_n) {
-                s->have_tail = 0;
-                done_ms(s, now_ms - s->tail_started);
-                if (!s->have_cur) start_next(s, now_ms);
+        for (i = 0; i < s->ntail && s->tail[i].seq != seq; i++) { }
+        if (i < s->ntail) {
+            if (++s->tail[i].answered == s->tail[i].n) {
+                done_ms(s, now_ms - s->tail[i].started);
+                memmove(&s->tail[i], &s->tail[i + 1], (s->ntail - i - 1) * sizeof s->tail[0]);
+                s->ntail--;
+                if (!s->have_cur && s->have_next) take_next(s, now_ms);
             }
         } else if (++s->answered == s->cur.n) finish(s, now_ms, 0);
     }
@@ -125,7 +139,7 @@ void hud_sender_tick(hud_sender *s, uint32_t now_ms)
             finish(s, now_ms, 1);   /* drop the rest of the frame; the next one redraws everything */
             break;
         }
-    if (s->pipeline && s->have_cur && !s->have_tail && s->have_next && s->sent == s->cur.n) overlap(s, now_ms);
+    if (s->have_cur && s->ntail + 1 < s->depth && s->have_next && s->sent == s->cur.n) overlap(s, now_ms);
     while (s->have_cur && s->sent < s->cur.n && s->nflight < s->window) {
         const hud_call *c = &s->cur.call[s->sent];
         if (s->send(s->u, c) != 0) {
@@ -135,18 +149,18 @@ void hud_sender_tick(hud_sender *s, uint32_t now_ms)
         s->flight[s->nflight].fkt = c->fkt;
         s->flight[s->nflight].handle = hud_call_handle(c);
         s->flight[s->nflight].at = now_ms;
-        s->flight[s->nflight].tail = 0;
+        s->flight[s->nflight].seq = s->seq;
         s->nflight++;
         s->sent++;
         s->st.calls++;
     }
 }
 
-int hud_sender_idle(const hud_sender *s) { return !s->have_cur && !s->have_tail && !s->have_next; }
+int hud_sender_idle(const hud_sender *s) { return !s->have_cur && !s->ntail && !s->have_next; }
 
 int hud_sender_ready(const hud_sender *s)
 {
     if (s->have_next) return 0;
-    if (!s->have_cur) return !s->have_tail || s->pipeline;
-    return s->pipeline && !s->have_tail && s->sent == s->cur.n;
+    if (!s->have_cur) return s->ntail < s->depth;
+    return s->ntail + 1 < s->depth && s->sent == s->cur.n;
 }

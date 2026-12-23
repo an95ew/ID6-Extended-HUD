@@ -67,6 +67,7 @@ static struct {
     const char *trace, *settings, *collector, *host, *cameras;
     int cam;   /* --scene cam */
     int band;  /* --scene band: the colour M band on the picture surfaces (tests only; the app never passes it) */
+    int smooth, band_whole;   /* --smooth 1..3, --whole-pictures: the M band's level, and its fills uncut */
     int part_bytes;   /* --part-bytes N: a band picture goes out in calls of at most N bytes (0: as large as they get) */
     int red;   /* --red N: the red fill index for a test; 0 = the settings' red= */
     int rtt, seconds, udp_port, first, last, log, most_inst, container;
@@ -118,7 +119,7 @@ static int usage(void)
     fputs("usage: hud-worker (--dump | --get-size | --probe-sizes A-B | --grid | --swatches FIRST | --bitmap-card | --draw-parked |"
           " --draw-live --udp-port N) [--most-inst N]"
           " [--trace pull|idle|sweep] [--rtt MS] [--seconds S] [--canvas WxH] [--handles A,B]"
-          " [--scene rpm|cam|band] [--part-bytes N] [--static-handle N] [--palette b0,b1,y0,y1,r0,r1,ink] [--settings FILE] [--cameras PATH]"
+          " [--scene rpm|cam|band] [--part-bytes N] [--smooth 1|2|3] [--whole-pictures] [--static-handle N] [--palette b0,b1,y0,y1,r0,r1,ink] [--settings FILE] [--cameras PATH]"
           " [--collector PATH --host IP] [--show switch|set|both] [--container N] [--log]"
           " [--swatch-n N --swatch-pages P --swatch-line] [--layout split] [--flash-ms N] [--shift-hold MS]"
           " [--shift-colour N] [--backs fill|none|outline] [--pen-reset] [--hide H,H,...]"
@@ -191,6 +192,8 @@ static int parse_args(int argc, char **argv)
             o.band = !strcmp(n, "band");
             i++;
         }
+        else if (!strcmp(a, "--smooth") && !parse_list(n, v, 1) && v[0] >= 1 && v[0] <= HUD_BAND_LEVELS) { o.smooth = v[0]; i++; }
+        else if (!strcmp(a, "--whole-pictures")) o.band_whole = 1;
         else if (!strcmp(a, "--part-bytes") && !parse_list(n, v, 1) && v[0] >= HUD_BAND_PART_MIN && v[0] <= HUD_MAX_BITMAP) {
             o.part_bytes = v[0]; i++;
         }
@@ -724,6 +727,8 @@ static int run_car(void)
     hud_live_init(&live);
     hud_band_init(&band);
     band.part = o.part_bytes;
+    band.whole = o.band_whole;
+    if (o.band && o.pipeline) hud_sender_set_depth(&s, hud_band_depth(o.smooth));   /* no --smooth: level 1 */
     start = next_stats = g_t0 = now_ms();
     cpu0 = clock();
 
@@ -966,6 +971,7 @@ static int run_car(void)
                         v.gear = a.gear;
                         v.mode = o.mode == M_PARKED ? HUD_MODE_SPORT : hud_live_mode(&live, t);
                         zones.shift = set.blink_rpm;
+                        band.hold = hud_sender_waiting_ms(&s, now_ms()) > HUD_BAND_HOLD_MS;
                         if (hud_band_frame(&b, &band, &zones, &v, t) > 0) {
                             hud_sender_submit(&s, &b, now_ms());   /* drawing takes time: t is already old */
                             drawn = 1;

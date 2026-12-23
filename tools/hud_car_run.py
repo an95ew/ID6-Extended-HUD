@@ -205,6 +205,19 @@ STEPS = {
                  "--layout", "split", "--palette", "3,4,3,4,3,4,4", "--shift-colour", "4", "--backs", "fill", "--flash-ms", "0",
                  "--trace", "pull", "--seconds", "30"],
                 30, "Nothing to film: this one measures."),
+    # Car run 11: how smooth can the band get? Same look, revs and byte budget on every level; only the number of pictures under way grows.
+    "C6a": Step("the smoother M band, level 1, first time with cut pictures, 10 s, logged", "ours",
+                ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "1", "--most-inst", "2", "--trace", "pull", "--log", "--seconds", "10"],
+                10, "Photo of the HUD: fill, slope and gear in the right place, no leftovers?"),
+    "C6b": Step("level 1 (2 pictures under way), only after a clean C6a, 30 s", "ours",
+                ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "1", "--most-inst", "2", "--trace", "pull", "--seconds", "30"],
+                30, "Video of the HUD, 30 s. Music, iDrive menu and factory speed as usual?"),
+    "C6c": Step("level 2 (3 under way), only after a clean C6b, 30 s", "ours",
+                ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "2", "--most-inst", "2", "--trace", "pull", "--seconds", "30"],
+                30, "Video of the HUD, 30 s. Music, iDrive menu and factory speed as usual?"),
+    "C6d": Step("level 3 (5 under way), only after a clean C6c, 30 s", "ours",
+                ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "3", "--most-inst", "2", "--trace", "pull", "--seconds", "30"],
+                30, "Video of the HUD, 30 s. Music, iDrive menu and factory speed as usual?"),
 }
 PICTURE_HANDLES = "38,24,25,39,40,44,45"
 SETTABLE = {
@@ -214,6 +227,7 @@ SETTABLE = {
     "inst": re.compile(r"\d{1,2}"),
     "container": re.compile(r"\d{1,3}"),
     "bmphdr": re.compile(r"[0-9a-fA-F]{8}"),   # the ImageAddBitmap header that was taken (C5a/C5b)
+    "whole": re.compile(r"1"),
     "partbytes": re.compile(r"4\d\d|[5-9]\d\d|1[0-7]\d\d|1800"),   # the longest picture call the car took (C5e)
     "red": re.compile(r"\d{1,3}"),   # the fill index that showed red (P1)
 }
@@ -246,6 +260,8 @@ def worker_args(step, state):
         args += ["--bitmap-hdr", state["bmphdr"]]
     if "band" in args and state.get("partbytes"):
         args += ["--part-bytes", state["partbytes"]]
+    if "--smooth" in args and state.get("whole"):   # the car refuses or misplaces cut pictures (C6a)
+        args += ["--whole-pictures"]
     if state.get("canvas") and "--probe-sizes" not in args and "--canvas" not in args:
         args += ["--canvas", state["canvas"]]
     # Grid steps say it themselves (R4 with, R5 without); swatches and draws need it on 82/02 (run 2).
