@@ -15,7 +15,7 @@ static const row k_gear[] = {
     { DRIVE_SRC_CDS, 2, 0 },        /* R */
     { DRIVE_SRC_CDS, 1, 0 },        /* N */
     /* D/S/M: the gear counter, value - 4. [car] 5 = 1st, 6 = 2nd (run 6, pulling away and in the yard; S standing = 5 too).
-       7..12 = 3rd..8th [inferred: the same counter], until a drive shows them. */
+       7..12 = 3rd..8th [car] run 9, a drive through all eight. */
     { DRIVE_SRC_CDS, 5, 1 }, { DRIVE_SRC_CDS, 6, 2 }, { DRIVE_SRC_CDS, 7, 3 }, { DRIVE_SRC_CDS, 8, 4 },
     { DRIVE_SRC_CDS, 9, 5 }, { DRIVE_SRC_CDS, 10, 6 }, { DRIVE_SRC_CDS, 11, 7 }, { DRIVE_SRC_CDS, 12, 8 },
 };

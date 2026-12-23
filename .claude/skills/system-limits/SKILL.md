@@ -18,7 +18,7 @@ Answer three questions, in order, with numbers. Mark each **[car]** / **[static]
 | CDS `engine.RPMSpeed` | integer rpm (1 rpm), **~10 Hz** (dt median 101 ms at interval 50), only on change | [car] run 9 |
 | CDS GPS (`GPSPosition`, `GPSExtendedInfo`) | 1 Hz | [car] run 9 |
 | OBD over the MOST tunnel | ~260 ms a request | [car] run 5 |
-| HUD call answer | **~250 ms per call whatever the window**; answers of a frame come together | [car] run 6 |
+| HUD call answer | polygon frames, show/hide: **~250 ms per call whatever the window**; answers of a frame come together. Pictures: ~40 ms + bytes / 7.7 KB/s, one after another | [car] runs 6, 10, 11 |
 | Calls in flight | window 32 proven (0 errors); the factory uses 3 | [car] run 6 W5 |
 | Frames | two buffers (31/32) + `--pipeline` = two frames overlap → **ceiling ~161 ms = 6.2 fps** (5.5 fps seen in run 7). More needs a third buffer image | [car] run 6/7 |
 | Batch | ≤ 48 calls, polygon ≤ 58 points / 238 B proven | [static] / [car] run 7 |
@@ -87,7 +87,8 @@ The revs arrive ~10 times a second, so more than 10 pictures a second would be i
 
 **Delay** (first drive with the band, 2026-12-23; timed calls of runs 10 and 11): a picture is answered after **~40 ms + bytes / 7.7 KB/s**, one after another; show/hide calls take ~250 ms. While driving
 the car is slower: median 185 ms, 90 % within 460 ms, 1.1 s at worst. A model with a random extra wait (mean 60 ms) matches that and gave a delay of 460 ms for level 2 with eased revs, where the driver
-saw ~0.5 s; with raw revs, 2 under way and the 120 ms pause it gives ~290 ms at the same pictures/s and bytes/s. **A queue is delay**: check the delay, not only pictures/s, before allowing more under way.
+saw ~0.5 s; with raw revs, 2 under way and the 120 ms pause it gives ~290 ms at the same pictures/s and bytes/s. With the smaller pictures (soft edges in the artwork, bend 367 B on average instead of 651) the same replay
+gives ~220 ms on a normal drive and ~335 ms in a hard pull (before ~290 and ~385). The floor, with almost no bytes, is ~150 ms. **Bytes are delay, and a queue is delay**: check the delay, not only pictures/s, before allowing more under way.
 The worker ends every drawing run with `[hud] load: … % of one core, … B/s`: read it on the car, not on the Mac.
 
 **Rules of thumb:** stay under **~75 calls/s** and **6 fps** (proven); a change that keeps the pipe saturated while cruising (not only during a pull) is a new load class and needs the car check. Rerun with RTT 200 and 300 to see the sensitivity.

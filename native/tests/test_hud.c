@@ -1701,6 +1701,30 @@ static unsigned band_over_link(int level, uint32_t rate, uint32_t ms) {
     assert(bytes < 61 * HUD_BAND_BYTES_PER_S);   /* every level inside the budget the car ran cleanly */
     return s.st.done;
 }
+/* A picture's bytes are the band's delay (40 ms + bytes / 7.7 KB/s on the car): the soft edges stay in the artwork, the fill is flat runs. Before: 904 and 808 B. */
+static void test_band_small(void) {
+    static hud_band d;
+    static hud_batch b;
+    hud_band_zones z;
+    hud_band_values v = { 600, 3 };
+    uint32_t now = 1000;
+    unsigned i, sum = 0, n = 0;
+    hud_band_zones_default(&z);
+    hud_band_init(&d);
+    while (!d.have) { hud_batch_init(&b); assert(hud_band_frame(&b, &d, &z, &v, now += 500) >= 0); }
+    for (v.rpm = 600; v.rpm < 7000; v.rpm += 20) {
+        hud_batch_init(&b);
+        assert(hud_band_frame(&b, &d, &z, &v, now += 500) >= 0);
+        for (i = 0; i < b.n; i++) {
+            int bend = hud_call_handle(&b.call[i]) == 45;
+            if (b.call[i].fkt != 0xC05) continue;
+            assert(b.call[i].len <= (bend ? 450 : 700));
+            if (bend) { sum += b.call[i].len; n++; }
+        }
+    }
+    printf("bend: %u pictures, %u B on average\n", n, sum / n);
+    assert(n >= 30 && sum / n < 400);
+}
 static void test_band_slow_link(void) {
     static const uint32_t link[3][2] = { { 7700, 250 }, { 7700, 400 }, { 4500, 400 } };   /* as measured; slow answers; the car busy with other things */
     unsigned n[3][3];
@@ -1955,6 +1979,7 @@ int main(void) {
     test_band_look();
     test_band();
     test_band_cam();
+    test_band_small();
     test_band_slow_link();
     test_sender_depth();
     test_sender_together();

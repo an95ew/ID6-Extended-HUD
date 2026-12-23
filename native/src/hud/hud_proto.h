@@ -81,12 +81,12 @@ int hud_get_size(hud_batch *b, uint16_t h);
    ErrorAck "invalid length" to it and takes plain [h] (st1ng/nbtevo-carplay-advanced). */
 int hud_get_size_6wb(hud_batch *b, uint16_t h);
 
-/* ImageAddBitmap (0xC05), never sent to this car yet [static]: real RGB, no palette. Payload [h u16][x u16][y u16]
+/* ImageAddBitmap (0xC05), shown on the reference car since car run 10 (2026-12-23): real RGB, no palette. Payload [h u16][x u16][y u16]
    [4 header bytes][NBT_RLE32]. NBT_RLE32 (JayJay3071/nbt-android-auto docs/CLUSTER-HUDTERMINAL.md, as iDriveDeck
    HUD-Deck sends it to Bosch clusters): pixels A B G R, rows one after another, [0x80|n][px] a run of n = 2..127,
    [n][n px] n = 1..127 literal pixels, then zeros to a multiple of 8 bytes (at least one); A = 0 is transparent.
    Header on a 6WB cluster (JayJay3071): 01 01 00 <picture no.>; HUD-Deck's Bosch header is 01 01 01 01 (ErrorAck 06 04 = wrong byte).
-   Pictures show on other surfaces than polygons do: 24/25 on a 6WB cluster, 19/20 on a 6WA. See stories/hud-polish/idrivedeck-bitmap.md. */
+   Pictures show on other surfaces than polygons do: 24/25 on a 6WB cluster, 19/20 on a 6WA. See docs/bmw/windscreen-hud.md. */
 /* px: w*h pixels 0xAARRGGBB, row by row. Returns the bytes written, or -1 when they do not fit in cap. */
 int hud_rle32(const uint32_t *px, int w, int h, uint8_t *out, int cap);
 /* Red, yellow, green, blue, white, orange over w x h: stripes from the top, or bars from the left on a surface under 60 high.

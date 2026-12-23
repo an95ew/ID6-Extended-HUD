@@ -51,7 +51,7 @@ On that canvas each frame sends `ImageRemoveAllItems` on the back buffer, sets t
 
 The **Sport Bar** is a colour band from 0 to 8,000 RPM with the current gear under it. It displays only when the engine is running and the transmission is in D, S, or M (including idle). With the engine off or in P, N, or R it stays clear. Gear data comes strictly from CDS `driving.gear` and is never estimated from RPM and speed; unmapped raw values are treated as non-drive states. Shift lights come on above the band: yellow from 700 RPM before the configured **Shift point** (`6,200–6,600` RPM, default `6,400`), red from it, all red and flashing over the limit. The **speed-camera warning** sits beside the gear, and shows in the same place when the band is off.
 
-**Picture rate and load.** The worker sends one call per visible picture, at most 10 a second and 6 KB/s on average, with at most 2 under way (`--smooth 1`), the second only when the first has waited less than 120 ms, so a busy head unit gets the newest revs instead of a queue of old ones. The revs are drawn as the car sends them, without easing. Parked on the reference car: 8.2 pictures/s, 5.2 KB/s, 7.6 % of one core in a simulated pull. After every third failure it stays dark for 30 s before trying again.
+**Picture rate and load.** The worker sends one call per visible picture, at most 10 a second and 6 KB/s on average, with at most 2 under way (`--smooth 1`), the second only when the first has waited less than 120 ms, so a busy head unit gets the newest revs instead of a queue of old ones. The revs are drawn as the car sends them, without easing. The band then trails the engine by about 0.3 s, or about 0.2 s with the smaller pictures of the unreleased build (both from replays of real drives). Parked on the reference car: 8.2 pictures/s, 5.2 KB/s, 7.6 % of one core in a simulated pull. After every third failure it stays dark for 30 s before trying again.
 
 ## iDrive Menu
 
@@ -85,11 +85,11 @@ During CDS registration, the plugin writes a `cds.guard` file and removes it 30 
 | Property (`NBTevo_X20511I`) | Observed Format / Mapping |
 |---|---|
 | `engine.RPMSpeed` | `{"RPMSpeed":660}`; ~100 ms updates at interval `50` |
-| `driving.gear` | `1` = N, `2` = R, `3` = P, `5` = 1st, `6` = 2nd (verified on reference vehicle); `7..12` = 3rd..8th (inferred from sequential counter) |
+| `driving.gear` | `1` = N, `2` = R, `3` = P, `5` = 1st, `6` = 2nd … `12` = 8th (all verified on the reference vehicle) |
 | `driving.mode` | `3` = Comfort, `4` = Sport, `5` = Sport+, `7` = Eco Pro |
 | `driving.speedActual`, `driving.speedDisplayed` | km/h (logged/available, not drawn) |
 | `navigation.GPSPosition` | `{"GPSPosition":{"latitude":…,"longitude":…}}` — vehicle position for camera matching |
-| `navigation.GPSExtendedInfo` | `{"GPSExtendedInfo":{"heading":…}}` — counter-clockwise from North (per BimmerGestalt/AAIdrive), converted clockwise by the plugin; pending on-road verification |
+| `navigation.GPSExtendedInfo` | `{"GPSExtendedInfo":{"heading":…}}` — counter-clockwise from North (per BimmerGestalt/AAIdrive), converted clockwise by the plugin (verified on a drive) |
 
 ## Speed Cameras
 
@@ -135,5 +135,4 @@ The plugin directory on the HMI node is `/var/opt/hmi/data/ID5/Plugins/ExtendedH
 ## Known Limitations and Work in Progress
 
 - **CarPlay turn-by-turn navigation (`feature/nav`):** The NBT Evo iAP2 driver (`mm-ipod`) does not request route guidance from iOS by default; enabling CarPlay turn data requires hooking `mm-ipod`, which involves system-level modifications outside the plugin directory.
-- **On-road speed-camera validation:** Heading conversion and alert matching are covered by host unit tests; live on-road validation past fixed cameras is pending.
-- **Gears 3rd–8th:** CDS `driving.gear` values `7..12` are inferred from the sequential mapping verified for 1st (`5`) and 2nd (`6`) and remain to be confirmed at highway speeds.
+- **On-road speed-camera validation:** the heading conversion is verified on a drive; driving past a fixed camera is still pending.

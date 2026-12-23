@@ -5,6 +5,12 @@ MAJOR once the app is stable on more than one car. The version shows in iDrive u
 (`HUD_APP_VERSION` / `HUD_APP_RELEASED` in `native/src/hud/hud_app.h`). The camera list has its own date and is updated without
 a release.
 
+## Unreleased
+
+**Sport Bar**
+- Smaller pictures with the same look: the band trails the engine by about 0.2 s instead of 0.3 s (replay of real drives), with about a
+  third less data on the MOST bus on a normal drive. Tested on the desk and on the emulated display firmware, not yet on the car.
+
 ## 0.0.3 (2026-12-23)
 
 **Sport Bar**

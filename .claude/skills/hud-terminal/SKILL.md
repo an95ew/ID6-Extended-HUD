@@ -17,7 +17,7 @@ Tags: **`[verified]`** observed on the reference vehicle; **`[static]`** from fi
 | Call encoding & validation | `native/src/hud/hud_proto.[ch]` | Encoders per FktID (`hud_polygon`, `hud_set_visibility`, …); `hud_call_valid` enforces terminal limits |
 | Windowed / pipelined sender | `native/src/hud/hud_sender.[ch]` | Matches replies by `(fkt, handle)`; supports up to 32 in-flight calls and frame pipelining; 1,500 ms per-call timeout |
 | MOST/DSI transport | `native/src/hud/hud_most.c`, `native/src/most/` | Connects to `DSYSMOSTServer` via `libsys_dsi_colibry*.so` (`dlopen` at runtime) |
-| Scene & geometry | `hud_strip.c` (Sport Bar), `hud_cam.c` (speed cameras), `hud_band.c` (colour M band, tests only), `hud_scene.c` (`feature/nav` adds `hud_nav.c`, `hud_text.c`) | Pure C rendering logic, host-tested |
+| Scene & geometry | `hud_strip.c` (Sport Bar), `hud_cam.c` (speed cameras), `hud_band.c` (colour M band, what the app shows since 0.0.3), `hud_scene.c` (`feature/nav` adds `hud_nav.c`, `hud_text.c`) | Pure C rendering logic, host-tested |
 | Worker binary | `native/src/hud/hud_worker.c` → `hud-sportbar-qnx` | Probes, grids, palette swatches, parked/live rendering; `--log` prints every `tx`/`rx` |
 | Log analyzer | `.claude/skills/hud-terminal/decode_log.py` | Summarizes calls sent, OpTypes received, unmatched replies, errors, and timeouts |
 
@@ -53,7 +53,7 @@ Shipped HUD flags: `--most-inst 2 --handles 31,32 --canvas 120x72 --container 23
 - Builders: `hud_rle32`, `hud_bitmap_part`, `hud_bitmap_test_card` (`hud_proto.c`); scene: `hud_band.c` (M band, worker `--scene band`, what the app starts since 0.0.3). Format and surfaces: `docs/HUD-DESIGN.md` § Colour Pictures.
 - ResultAck `D` means accepted, **not visible**: the surface and its frame decide. ErrorAck `06 04` = wrong header byte (`--bitmap-hdr`), `0C 01` = call too long (`--part-bytes 438`).
 - A new picture replaces everything on its surface (no patching) `[static]`, also a small one of type `0x81` (`[w u16][h u16]` before the pixels, placed by x/y): send only the drawn part `[static]` (emulated firmware); both surfaces of a pair can be visible at once, so keep still artwork on one and the moving part on the other.
-- Artwork costs ~3.9 KB, the M band's moving bar 0.1–0.9 KB, a Sport Bar frame ~0.4 KB. Keep the band's byte budget (`HUD_BAND_BYTES_PER_S`) and price changes with skill `system-limits`.
+- Artwork costs ~5.2 KB once, the M band's moving bar 0.1–0.7 KB, a Sport Bar frame ~0.4 KB. Keep the band's byte budget (`HUD_BAND_BYTES_PER_S`) and price changes with skill `system-limits`.
 - `hud_call.big` points at the caller's buffer until the call is sent: keep a ring of buffers.
 
 ## Persistent Terminal State
