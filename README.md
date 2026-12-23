@@ -120,6 +120,8 @@ To refresh the speed cameras (any time, no new release): [skill `update-speedcam
 
 ## Documentation
 
+- **[docs/bmw/](docs/bmw/README.md) — BMW technical reference, by part of the car:** head-up display, cluster, head unit, iDrive plugins, MOST bus,
+  live car data, engine and gearbox. For any BMW project, usable without ExtendedHUD
 - [docs/EXTENDEDHUD.md](docs/EXTENDEDHUD.md) — runtime overview, HUDTerminal `82/02` handles, menu behavior, install & troubleshooting
 - [docs/HUD-DESIGN.md](docs/HUD-DESIGN.md) — hardware constraints, palette indices, frame latency, and Sport Bar design rules
 - [docs/BUILD.md](docs/BUILD.md) — QNX SDP 6.5 Docker build, framework ABI checks, and packaging
