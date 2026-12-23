@@ -18,7 +18,8 @@
  * Common: --most-inst N (talk to 82/N; 82/02 may be the HUD on a 6WB car), --canvas WxH, --handles A,B, --static-handle N,
  * --palette b0,b1,y0,y1,r0,r1,ink, --settings FILE, --log (every call and answer to stderr).
  * --draw-live: --cameras PATH (cameras.txt, tools/cameras_build.py) with the GPS the plugin sends (geo_frame) gives the
- * speed-camera alert; --scene cam makes --dump and --draw-parked show a scripted pass instead (whole picture, then with the bar).
+ * speed-camera alert; --scene band is the colour M band (the app's look), --cam-demo adds a scripted camera pass to it when parked;
+ * --scene cam makes --dump and --draw-parked show a scripted pass instead (whole picture, then with the bar).
  * The split layout over the whole --canvas (strip on top, gear left and RPM right under it; --layout split is accepted, the
  * only one), --flash-ms N (0 = steady), --shift-hold MS (pull trace),
  * --shift-colour N (whole bar in N from the shift point), --backs fill|none|outline (unlit fields),
@@ -66,7 +67,8 @@ static struct {
     enum mode mode;
     const char *trace, *settings, *collector, *host, *cameras;
     int cam;   /* --scene cam */
-    int band;  /* --scene band: the colour M band on the picture surfaces (tests only; the app never passes it) */
+    int band;  /* --scene band: the colour M band on the picture surfaces (what the app starts) */
+    int cam_demo;   /* --cam-demo: --draw-parked --scene band with the scripted camera pass, first without the band, then with it */
     int smooth;   /* --smooth 1..3: the M band's level */
     int part_bytes;   /* --part-bytes N: a band picture goes out in calls of at most N bytes (0: as large as they get) */
     int red;   /* --red N: the red fill index for a test; 0 = the settings' red= */
@@ -151,6 +153,7 @@ static int parse_args(int argc, char **argv)
         else if (!strcmp(a, "--draw-parked")) o.mode = M_PARKED;
         else if (!strcmp(a, "--draw-live")) o.mode = M_LIVE;
         else if (!strcmp(a, "--log")) o.log = 1;
+        else if (!strcmp(a, "--cam-demo")) o.cam_demo = 1;
         else if (!strcmp(a, "--swatch-line")) o.swatch_line = 1;
         /* run 4 T0 left both images' pen at width 3 with a line colour; every later draw got outlines (the run-5 "shade") */
         else if (!strcmp(a, "--pen-reset")) o.pen_reset = 1;
@@ -697,6 +700,7 @@ static int run_car(void)
     static hud_band band;
     hud_band_zones zones;
     unsigned band_bad = 0, band_fails = 0;
+    uint32_t band_quiet = 0;
     clock_t cpu0;
     int ncam = 0, cam_key = -1, cam_logged = -1, ink_red = -1, ink_orange = -1;
     uint32_t geo_at = 0, next_cam = 0, next_heading_log = 0;
@@ -869,6 +873,12 @@ static int run_car(void)
             } else if (o.mode == M_PARKED) {
                 trace_at(o.trace_set ? o.trace : "sweep", t - start, &rpm, &kph);
                 a.gear = o.trace_set ? hud_gear_estimate(rpm, kph) : 0;
+                if (o.cam_demo) {   /* at 50 m/s, so 30 s show it alone and with the band */
+                    int with_bar;
+                    cam_demo_at((t - start) * 2, set.cam_dist, &cam_dist, &cam_limit, &with_bar);
+                    scene = with_bar ? HUD_SCENE_RPM : HUD_SCENE_NONE;
+                    cam_mode = cam_shown(cam_dist, set.cam_dist);
+                }
             } else {
                 struct drive_frame f;
                 hud_state st;
@@ -961,9 +971,17 @@ static int run_car(void)
                             fprintf(stderr, "[hud] band refused: stopped after %u errors, %u timeouts\n", s.st.errors, s.st.timeouts);
                             g_run = 0;
                         }
+                        if (band_fails % 3 == 0) {   /* nor every second while driving */
+                            band_quiet = t + 30000;
+                            fprintf(stderr, "[hud] band: %u errors, %u timeouts, dark for 30 s\n", s.st.errors, s.st.timeouts);
+                        }
                     }
+                    if (band_quiet && (int32_t)(band_quiet - t) > 0) { scene = HUD_SCENE_NONE; cam_mode = 0; }
+                    else band_quiet = 0;
                     hud_batch_init(&b);
-                    if (scene == HUD_SCENE_RPM) {
+                    if (hud_band_cam(&b, &band, &zones, cam_mode ? cam_limit : 0, cam_dist, set.cam_dist, set.cam_orange, t) > 0)
+                        hud_sender_submit(&s, &b, now_ms());
+                    else if (scene == HUD_SCENE_RPM) {
                         hud_band_values v;
                         v.rpm = (int)a.rpm;
                         v.gear = a.gear;
@@ -1032,10 +1050,10 @@ static int run_car(void)
             sleep_us(2000);
         }
     }
-    if (drawn) {
+    if (drawn || (o.band && (o.mode == M_PARKED || o.mode == M_LIVE))) {
         wait_idle(&s, 2000);
         hud_batch_init(&b);
-        if (o.band) hud_band_clear(&b, &band);
+        if (o.band) { hud_band_clear(&b, &band); hud_band_cam_clear(&b, &band); }
         else hud_strip_clear(&b, &o.hh);
         hud_sender_submit(&s, &b, now_ms());
         wait_idle(&s, 2000);

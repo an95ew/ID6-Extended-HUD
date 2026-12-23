@@ -42,15 +42,17 @@ The palette limits polygons only. `ImageAddBitmap` carries a run-length coded pi
 | Size of one call | Up to 1,800 B as built (`--part-bytes N` for less); the largest call the vehicle has taken is 238 B | `[inferred]` |
 | Rate | Other cars: about 2–3 pictures/s; unmeasured here | `[inferred]` |
 
-**M band (`--scene band`, `hud_band.c`)**: a colour rev band in the look of the current BMW M cars' HUD. White rail with notches, a cream fill with a red tip that never changes colour, a 3 px yellow and red zone line in the bar's own track that stays on top of the fill at any revs (the fill leaves its rows free), a white gear. The warning is a row of nine slanted fields above the rail: six yellow from 700 rpm before the shift point, three red from it, all red and flashing (200 ms on, off) over the limit. No driving mode; the space right of the gear stays empty for the camera warning. It is a worker option for tests; the app never passes it.
+**M band (`--scene band`, `hud_band.c`)**: a colour rev band in the look of the current BMW M cars' HUD. White rail with notches, a cream fill with a red tip that never changes colour, a 3 px yellow and red zone line in the bar's own track that stays on top of the fill at any revs (the fill leaves its rows free), a white gear. The warning is a row of nine slanted fields above the rail: six yellow from 700 rpm before the shift point, three red from it, all red and flashing (200 ms on, off) over the limit. No driving mode. Right of the gear, as high as the gear, comes the speed-camera warning: camera (red, or orange with `cam_orange=1`), limit ring, and a distance bar that shrinks; it also shows alone when the band is off. The app starts the worker with it since 0.0.3.
 
 Its pictures follow three rules, learned on the emulated firmware (run parked on the vehicle without errors, seen flawless by eye; not checked frame by frame there), so that no frame shows a part of a change:
 
 1. **One picture, one call.** The first part of a picture is written into its surface at once, and any other redraw can show it. Only the still artwork goes out in parts, before the HUD opens.
 2. **A moving picture always fills the same box** (type `0x81`, width and height in front of the pixels) and **is no higher than its surface**: 27 rows on `24`/`25`, 31 on `39`/`40`, 89 on `44`/`45`. Rows below that change one redraw later.
-3. **The order of the calls keeps the picture true after each of them.** The bend (`45`) moves below 2000 rpm, the straight part (`25`, on top) above it and also covers the bend's resting tip, so the bar is always one call. Lights go out before the bar drops and come on after it has risen.
+3. **The order of the calls keeps the picture true after each of them.** The bend (`45`) moves below 2000 rpm, the straight part (`39`, on top) above it and also covers the bend's resting tip, so the bar is always one call. The lights are in the same picture as the straight part: as two pictures they were 70–100 ms apart on the vehicle at a gear change (60 fps video, 2026-12-23).
 
-Surfaces: `40` artwork, `25` straight part, `45` bend, `44` gear, `39` lights. Load: 1.6–1.9 KB/s on a normal drive, 5.5 KB/s in a hard one, held to 6 KB/s on average (the vehicle takes about 7.7 KB/s) and 10 pictures/s, because the head unit and the MOST bus are shared with every other function of the car. `--smooth 1|2|3` lets 2, 3 or 5 pictures be under way at once; look and budget stay the same; without the option it is level 2 (the owner's choice: parked on the vehicle the levels gave 7.7, 8.2 and 8.1 pictures/s at 4.7, 5.2 and 5.2 KB/s, without errors).
+The camera and its sign go out in parts while hidden, are shown with one call, then the distance bar follows; on the way out the bar goes first.
+
+Surfaces: `40` artwork, `39` lights and straight part, `45` bend, `44` gear, `25` camera and sign, `24` distance bar (own frame `23`). Load: 1.6–1.9 KB/s on a normal drive, 5.5 KB/s in a hard one, held to 6 KB/s on average (the vehicle takes about 7.7 KB/s) and 10 pictures/s, because the head unit and the MOST bus are shared with every other function of the car. `--smooth 1|2|3` lets 2, 3 or 5 pictures be under way at once; look and budget stay the same; without the option it is level 2 (the owner's choice: parked on the vehicle the levels gave 7.7, 8.2 and 8.1 pictures/s at 4.7, 5.2 and 5.2 KB/s, without errors).
 
 ## Throughput and Protocol Limits
 
@@ -66,7 +68,7 @@ Surfaces: `40` artwork, `25` straight part, `45` bend, `44` gear, `39` lights. L
 
 ## Sport Bar Layout (`--layout split`)
 
-The shipped Sport Bar uses the split layout across the 120×72 canvas:
+The Sport Bar of releases up to 0.0.2, still in the worker, uses the split layout across the 120×72 canvas:
 
 - **RPM zones (12 slanted segments):**
   - 6 low segments: `0–5,000` RPM (starting at 0 so idle illuminates part of the first segment)
@@ -76,7 +78,7 @@ The shipped Sport Bar uses the split layout across the 120×72 canvas:
 - **Fill styling:** The complete 12-segment track renders in dim grey (`3`), while active segments up to the current RPM fill in white (`4`) matching the factory speed readout. At `shift_rpm`, all segments are lit; past `blink_rpm` (`6,200–6,600` RPM, default `6,400`), only the gear digit blinks.
 - **Lower row:** Gear indicator aligned to the left edge of the bar (shown in D/S/M only; hidden in P/N/R) and numeric RPM aligned to the right edge (rounded to the nearest 50 RPM, 4/5 of gear height), both in white (`4`).
 - **Single-polygon digits:** Each digit is encoded as a single polygon on a 3×5 grid; enclosed counters (`0`, `6`, `8`, `9`) use horizontal keyhole bridges so each digit requires only one MOST call. Redraws occur only when the visual state key (active segments, peak, gear, readout, or blink phase) changes.
-- **Shipped worker arguments (`hud_app_worker_argv`):**
+- **Worker arguments of 0.0.2** (0.0.3 starts `--draw-live --scene band --smooth 2 --most-inst 2 --udp-port 42873 --pipeline`):
   ```text
   --draw-live --layout split --flash-ms 0 --palette 3,4,3,4,3,4,4 --shift-colour 4 --backs fill --most-inst 2 --handles 31,32 --canvas 120x72 --container 23 --udp-port 42873 --pipeline
   ```

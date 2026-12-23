@@ -9,8 +9,8 @@
 #include <stddef.h>
 
 /* The release (App information page). Bump both for every release; the camera list has its own date (cameras.txt). */
-#define HUD_APP_VERSION "0.0.2"
-#define HUD_APP_RELEASED "2026-11-21"
+#define HUD_APP_VERSION "0.0.3"
+#define HUD_APP_RELEASED "2026-12-23"
 
 #define HUD_APP_DIR "/var/opt/hmi/data/ID5/Plugins/ExtendedHUD"
 #define HUD_APP_PLUGINS "/var/opt/hmi/data/ID5/Plugins"
@@ -33,7 +33,7 @@ enum { HUD_APP_BLINK_CHOICES = 5 };
 extern const int hud_app_blink_rpm[HUD_APP_BLINK_CHOICES];
 /* Takes choice i (0..4) of the Shift point page; anything else leaves the setting. */
 void hud_app_set_blink(hud_settings *s, int i);
-/* The Shift point page's label, e.g. "Gear blinks from 6,400 RPM". */
+/* The Shift point page's label, e.g. "Red lights from 6,400 RPM". */
 void hud_app_blink_label(const hud_settings *s, char *out, size_t cap);
 /* The Warning distance page's values (owner 2026-11-20), in menu order. */
 enum { HUD_APP_CAM_DIST_CHOICES = 3 };
@@ -46,10 +46,10 @@ void hud_app_cam_dist_label(const hud_settings *s, char *out, size_t cap);
 int hud_app_wants_worker(const hud_settings *s);
 /* Another HUD sender installed next to ours (two senders freeze the HUD: home repo #22/#27): its folder name, or NULL. */
 const char *hud_app_conflict(const char *plugins_dir);
-/* The worker's command line, the split Sport Bar (approved 2026-11-18). argv points into buf. Returns argc, or
+/* The worker's command line, the colour M band (approved 2026-12-23). argv points into buf. Returns argc, or
    -1 if it does not fit. */
 int hud_app_worker_argv(const char *dir, const char *gateway, char *buf, size_t cap, const char **argv, int max);
-/* The App information page: "Version 0.0.2, released 2026-11-21" and, from dir/cameras.txt (its "# iso CC" (else
+/* The App information page: "Version 0.0.3, released 2026-12-23" and, from dir/cameras.txt (its "# iso CC" (else
    "# country NAME") and "# date YYYY-MM-DD" lines, written by tools/cameras_build.py and updated without a release: skill
    update-speedcam-db), "Speed cameras: UA-426-2026-11-19" (one short line: the page cuts longer text, car run 8). A missing
    file says so, a missing country or date shows "?". */

@@ -5,6 +5,21 @@ MAJOR once the app is stable on more than one car. The version shows in iDrive u
 (`HUD_APP_VERSION` / `HUD_APP_RELEASED` in `native/src/hud/hud_app.h`). The camera list has its own date and is updated without
 a release.
 
+## 0.0.3 (2026-12-23)
+
+**Sport Bar**
+- New look: a colour rev band from 0 to 8,000 rpm in the style of BMW's current M cars, with the gear under it. It replaces the white
+  12-segment bar and the number of revs.
+- Shift lights above the band: yellow from 700 rpm before the Shift point, red from it, all red and flashing over the limit. The gear no
+  longer blinks; the menu line now reads "Red lights from 6,400 RPM".
+
+**Speed-camera warning**
+- Drawn in colour beside the gear, in the same place with and without the band. The camera is red; tick **Orange camera warning** for orange.
+
+**Known limits**
+- Checked parked on the reference car and in the emulated display, not yet on a drive.
+- The warning is not yet checked by driving past a camera.
+
 ## 0.0.2 (2026-11-21)
 
 Fixes from the first drive with GPS logging and a code review. Installed and checked on the reference car.

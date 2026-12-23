@@ -1,13 +1,14 @@
 /* The M band: a bent rev band 0..8, the gear and the shift lights, in real RGB (ImageAddBitmap 0xC05), in the look of the BMW M cars'
  * HUD (BMW M's film, owner 2026-12-23). The band is cream with a red tip and never changes colour; the warning is a row of nine
  * slanted fields over it: six yellow, three red from the shift point, all red and flashing over the limit. No driving mode.
- * Five picture surfaces of 82/02, 25 in frame 23, on top, the others in frame 38:
- *   40 rail, notches, numbers, zone lines and, in black, the gaps between the lights: sent once;
- *   25 the bar from 2 on, 45 the bar's bend, 44 the gear, 39 the lights, each always in its own box. Flashing only hides and shows 39.
- * Every picture is one call and the bar is always one picture: below 2000 rpm the bend 45 moves, above it the straight part 25, which also
+ * Picture surfaces of 82/02. The band, in frame 38:
+ *   40 rail, notches, numbers, zone lines and, in black, the gaps between the lights: sent once, on top;
+ *   39 the lights and the bar from 2 on, one picture (as two they changed 70-100 ms apart on the car), 45 the bar's bend, 44 the gear, each always in its own box.
+ * Every picture is one call and the bar is always one picture: below 2000 rpm the bend 45 moves, above it the straight part 39, which also
  * covers the bend's tip. So the HUD never shows a part of a change.
- * The space right of the gear (HUD_BAND_FREE_*) stays empty: the camera warning's place.
- * Pure code: no I/O, no clocks. Not on the car yet in this form. */
+ * The camera warning, right of the gear (HUD_BAND_FREE_*), in frame 23, so it also shows without the band: 25 the camera (red, or orange by the menu)
+ * and its limit in a red ring, sent hidden, 24 the distance bar.
+ * Pure code: no I/O, no clocks. */
 #ifndef HUD_BAND_H
 #define HUD_BAND_H
 
@@ -16,7 +17,7 @@
 enum {
     HUD_BAND_FRAME = 38, HUD_BAND_FRAME2 = 23,
     HUD_BAND_W = 250, HUD_BAND_H_PX = 116,
-    HUD_BAND_FREE_X = 104, HUD_BAND_FREE_Y = 50,   /* from here to the right and down nothing is drawn */
+    HUD_BAND_FREE_X = 104, HUD_BAND_FREE_Y = 50,   /* from here to the right and down the band draws nothing: the camera warning */
     HUD_BAND_STILL = 6000, HUD_BAND_BYTES = 1400,   /* the most a still picture, a moving one may take */
     HUD_BAND_PIECE = 610,        /* one call of a still picture: small, so the revs get through between two */
     HUD_BAND_SLOTS = 6, HUD_BAND_PART_MIN = 400,
@@ -29,7 +30,9 @@ enum {
     HUD_BAND_WARN_RPM = 700,     /* the first yellow light, before the shift point */
     HUD_BAND_LIMIT_BACK = 100,   /* the flashing ends this far under the limit */
     HUD_BAND_FLASH_MS = 200,     /* on, off: two updates of the revs each, so the rhythm is even */
-    HUD_BAND_LEVELS = 3
+    HUD_BAND_LEVELS = 3,
+    HUD_BAND_CAM_STILL = 4000, HUD_BAND_CAM_BAR = 80,   /* the most the camera with its limit, and the distance bar, may take */
+    HUD_BAND_CAM_GAP_MS = 150    /* between two calls of the warning, so the revs get through */
 };
 
 typedef struct { int yellow, red, shift, limit; } hud_band_zones;   /* yellow, red: the zone line on the scale, on top of the bar; shift, limit: the lights */
@@ -44,10 +47,13 @@ typedef struct {
     uint32_t paid_ms, sent_ms, flash_ms;               /* the debt is paid off here; the last picture; start of the flashing */
     int hold;                                          /* set by the caller each time: the link is busy, no revs now */
     int part;                                          /* bytes a call carries at most, header included; 0 = HUD_MAX_BITMAP */
-    int slot[5], len[5];                               /* per moving picture: next send buffer, bytes last sent */
-    uint8_t last[5][HUD_BAND_BYTES];                   /* the picture last sent, to skip an equal one */
+    int slot[4], len[4];                               /* per moving picture: next send buffer, bytes last sent */
+    uint8_t last[4][HUD_BAND_BYTES];                   /* the picture last sent, to skip an equal one */
+    int cam_step, cam_key, cam_chunk, cam_px, cam_slot;   /* the warning: -1 not known, 0 not there, 1 on its way, 2 shown; which; its pieces, bar */
+    uint32_t cam_ms;                                   /* its last call */
     /* calls point here until they are sent */
-    uint8_t out[5][HUD_BAND_SLOTS][HUD_BAND_BYTES + 60];
+    uint8_t cam_still[HUD_BAND_CAM_STILL + 160], cam_bar[HUD_BAND_SLOTS][HUD_BAND_CAM_BAR];
+    uint8_t out[4][HUD_BAND_SLOTS][HUD_BAND_BYTES + 60];
     uint8_t still[HUD_BAND_STILL + 160];
 } hud_band;
 
@@ -66,7 +72,14 @@ void hud_band_compose(const hud_band_zones *z, const hud_band_values *v, uint32_
 int hud_band_frame(hud_batch *b, hud_band *d, const hud_band_zones *z, const hud_band_values *v, uint32_t now_ms);
 /* After an error or a timeout: the HUD goes dark and comes back whole, as at the start: the artwork needs several calls, and its parts would show. */
 void hud_band_forget(hud_band *d);
-/* Hides frame 38 and the five surfaces and empties them. */
+/* Hides frame 38 and the band's surfaces and empties them; the camera warning stays. */
 int hud_band_clear(hud_batch *b, hud_band *d);
+/* Brings the camera warning to this state; limit 0: none. Works with and without the band and shares its budget. Give it a batch of its own.
+   Returns as hud_band_frame. */
+int hud_band_cam(hud_batch *b, hud_band *d, const hud_band_zones *z, int limit, int dist_m, int show_m, int orange, uint32_t now_ms);
+/* Hides and empties it, at the end. */
+int hud_band_cam_clear(hud_batch *b, hud_band *d);
+/* Lays the warning over px, for tests and previews. */
+void hud_band_compose_cam(const hud_band_zones *z, int limit, int dist_m, int show_m, int orange, uint32_t *px);
 
 #endif

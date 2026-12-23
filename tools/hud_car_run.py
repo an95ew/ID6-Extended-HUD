@@ -219,6 +219,9 @@ STEPS = {
     "C6d": Step("level 3 (5 under way), only after a clean C6c, 30 s", "ours",
                 ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "3", "--most-inst", "2", "--trace", "pull", "--seconds", "30"],
                 30, "Video of the HUD, 30 s. Music, iDrive menu and factory speed as usual?"),
+    "C7a": Step("camera warning at level 2: a scripted pass alone, then with the band, 30 s", "ours",
+                ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "2", "--cam-demo", "--most-inst", "2", "--trace", "pull", "--seconds", "30"],
+                30, "Video of the HUD, 30 s. Camera and sign whole, in the right place, gone at the end?"),
 }
 PICTURE_HANDLES = "38,24,25,39,40,44,45"
 SETTABLE = {

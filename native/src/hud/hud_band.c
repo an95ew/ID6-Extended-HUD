@@ -10,6 +10,8 @@
 #define CREAM  0xF0ECC4u
 #define RED    0xF0302Fu
 #define YELLOW 0xF2D23Cu
+#define ORANGE 0xF88818u
+#define TRACK  0x484848u   /* the distance bar's empty part */
 #define BEND  16
 #define SNAP  0.2f
 #define MAXPT 48
@@ -18,12 +20,14 @@
 #define ZONE  3    /* the yellow and red zone line: from 1 px of glass under the rail into the fill's track */
 
 enum { W = HUD_BAND_W, H = HUD_BAND_H_PX, PIXELS = W * H };
-enum { ART, LEVEL, FOOT, GEAR, LIGHTS, SURFACES };
-/* The terminal's order from the top: 25, 40, 39, 45, 44; 25 is in frame 23, the others in 38 [emulator, BO03 firmware, 2026-12-23]. A moving picture
+enum { ART, LEVEL, FOOT, GEAR, BAND_SURFACES, SIGN = BAND_SURFACES, DIST, SURFACES };
+/* The terminal's order from the top: 25, 24, 40, 39, 45, 44; 24 and 25 are in frame 23, the others in 38 [emulator, BO03 firmware, 2026-12-23]. A moving picture
    - always fills the same box: with a new position or size the firmware can show new pixels at the old place for one redraw;
-   - is not higher than its surface (25: 27 rows, 39/40: 31, 44/45: 89): the rows below that change one redraw later, so the gear was torn on 25. */
+   - is not higher than its surface (24/25: 27 rows, 39/40: 31, 44/45: 89): the rows below that change one redraw later, so the gear was torn on 25.
+   LEVEL is the lights and the straight part in one picture: as two they were 70-100 ms apart on the car (run 12). */
 static const struct { uint16_t handle; int dx, dy, x, y, w, h; } k_surface[SURFACES] = {
-    { 40, 0, 0, 0, 0, 0, 0 }, { 25, 0, 0, 63, 25, 174, 7 }, { 45, -66, -27, 14, 25, 54, 42 }, { 44, -66, -27, 62, 53, 36, 33 }, { 39, 0, 0, 65, 6, 180, 12 }
+    { 40, 0, 0, 0, 0, 0, 0 }, { 39, 0, 0, 63, 6, 182, 26 }, { 45, -66, -27, 14, 25, 54, 42 }, { 44, -66, -27, 62, 53, 36, 33 },
+    { 25, 0, 0, 116, 53, 68, 26 }, { 24, 0, 0, 116, 82, 68, 4 }
 };
 
 typedef struct { float x, y; } pt;
@@ -247,6 +251,7 @@ static struct {
     float at[PIXELS], cover[PIXELS];   /* per pixel: how far along the fill's track, and how much of it the track covers */
     float hole[PIXELS];             /* the glass in the fill: the cuts at every 1000 and around the notches */
     coded still;                    /* the artwork */
+    uint8_t cam[26][68], ring[26][68];   /* the warning's camera and limit ring: how much of each pixel they cover, 0..64 */
 } k_art;
 static uint32_t g_px[PIXELS], g_mask[PIXELS];
 
@@ -332,20 +337,18 @@ static void draw_art(const hud_band_zones *z, uint32_t *px)
 }
 
 /* The lights: one slanted bar, yellow and from the seventh field red. The gaps between the nine fields are black in the artwork, which lies on
-   top, so a light more is a small picture. */
+   top, so the lights are short runs. */
 static void draw_lights(int lit, uint32_t *px)
 {
     int r, x, to = (lit > 9 ? 9 : lit) * FIELD - 3;
-    memset(px, 0, sizeof g_px);
     if (!lit) return;
     for (r = 0; r < FIELD_ROWS; r++)
         for (x = 0; x <= to; x++)
             blend(&px[(FIELD_Y - r) * W + FIELD_X + r + x], lit > 9 || x >= 6 * FIELD - 1 ? RED : YELLOW, x == 0 || x == to ? .5f : 1);
-    solid(px);
 }
 
 /* The whole bar: the fill with its cuts, 1 px of glass, then the red tip, 2 px, which no cut hides. From yellow on it leaves the zone line's
-   rows free, so that line is on top at any revs (the bar's surface lies over the artwork). */
+   rows free, so that line is on top at any revs with glass round it. */
 static void draw_bar(int left, uint32_t *px)
 {
     pt p[MAXPT];
@@ -374,17 +377,21 @@ static int rest_left(void)
     return (int)ceilf(len - band_at(len, 2000) - 4);
 }
 
-/* The bar on two surfaces. Up to the cut at 2000 the bend (FOOT) moves; above, it rests there and the straight part (LEVEL), which lies on top, holds
+/* The bar on two surfaces. Up to the cut at 2000 the bend (FOOT) moves; above, it rests there and the straight part (LEVEL), which lies over it, holds
    every pixel in which the whole bar differs from the resting bend, black where its tip was. So passing the 2 is one picture, both ways. */
-static void draw_fill(int what, int left, uint32_t *px)
+static void draw_fill(int what, int left, int lit, uint32_t *px)
 {
     static uint32_t bend[PIXELS];
     int i, rest = rest_left();
     draw_bar(what == FOOT && left >= 0 && left < rest ? rest : left, px);
     if (what == FOOT) return;
-    if (left < 0 || left >= rest) { memset(px, 0, sizeof g_px); return; }
-    draw_bar(rest, bend);
-    for (i = 0; i < PIXELS; i++) px[i] = px[i] == bend[i] ? 0 : px[i] | 0xFF000000u;
+    if (left < 0 || left >= rest) memset(px, 0, sizeof g_px);
+    else {
+        draw_bar(rest, bend);
+        for (i = 0; i < PIXELS; i++) px[i] = px[i] == bend[i] ? 0 : px[i] | 0xFF000000u;
+    }
+    draw_lights(lit, px);
+    for (i = 0; i < (FIELD_Y + 1) * W; i++) px[i] = px[i] & 0xFCFCFCu ? (px[i] & 0xFCFCFCu) | 0xFF000000u : 0;
 }
 
 static void draw_gear(int gear, uint32_t *px)
@@ -393,6 +400,78 @@ static void draw_gear(int gear, uint32_t *px)
     c.px = px; c.w = W; c.h = H; c.y0 = 0;
     memset(px, 0, sizeof g_px);
     if (gear >= 1 && gear <= 9) glyph(&c, (char)('0' + gear), 62, 53, 36, 33, 7, WHITE);   /* height - stroke is even: sharp middle strokes */
+    solid(px);
+}
+
+/* ---- the camera warning, right of the gear (owner 2026-12-23: red camera; orange by the menu) ---- */
+
+/* As high as the gear, and no higher than its surface: of a 38-row picture on 25 the lower rows stayed away in the emulated 6WB (2026-12-23).
+   The shapes in 1/16 px and whole numbers: the head unit's processor is slow with fractions. The camera is hud_cam_icon's badge. */
+static int in_disc(int x, int y, int cx, int cy, int rr) { x -= cx; y -= cy; return x * x + y * y < rr; }
+static int in_box(int x, int y, int a, int b, int c, int d) { return x >= a * 16 && x < c * 16 && y >= b * 16 && y < d * 16; }
+static int in_camera(int x, int y)
+{
+    static const int line[2][3] = { { 16, 3, 24 }, { 20, 7, 20 } };
+    int i;
+    if (in_box(x, y, 0, 0, 13, 24)) {
+        int cx = x < 208 - x ? x : 208 - x, cy = y < 384 - y ? y : 384 - y;
+        return cx + cy >= 32 && !in_disc(x, y, 160, 72, 32 * 32) && (!in_disc(x, y, 104, 256, 72 * 72) || in_disc(x, y, 104, 256, 1239));
+    }
+    for (i = 0; i < 2; i++)
+        if (in_box(x, y, line[i][0], line[i][1], line[i][0] + 2, line[i][2]) || in_box(x, y, line[i][0], line[i][2] - 2, 23, line[i][2])) return 1;
+    return in_box(x, y, 23, 8, 28, 15);
+}
+
+enum { CAM_X = 116, CAM_Y = 54, SIGN_X = 171, SIGN_Y = 66 };   /* the camera's corner, the middle of the limit ring (radius 13, 3 px thick) */
+
+static void prepare_sign(void)
+{
+    int x, y, i;
+    for (y = 0; y < k_surface[SIGN].h; y++)
+        for (x = 0; x < k_surface[SIGN].w; x++) {
+            int cam = 0, ring = 0;
+            for (i = 0; i < 64; i++) {
+                int sx = (x + k_surface[SIGN].x) * 16 + i % 8 * 2 + 1, sy = (y + k_surface[SIGN].y) * 16 + i / 8 * 2 + 1;
+                cam += in_camera(sx - CAM_X * 16, sy - CAM_Y * 16);
+                ring += in_disc(sx, sy, SIGN_X * 16, SIGN_Y * 16, 208 * 208) && !in_disc(sx, sy, SIGN_X * 16, SIGN_Y * 16, 160 * 160);
+            }
+            k_art.cam[y][x] = (uint8_t)cam;
+            k_art.ring[y][x] = (uint8_t)ring;
+        }
+}
+
+static void draw_sign(int limit, int orange, uint32_t *px)
+{
+    canvas c;
+    char s[4];
+    int x, y, n = 0, v, all = 0, w = limit > 99 ? 5 : 6, gap = limit > 99 ? 1 : 2;
+    c.px = px; c.w = W; c.h = H; c.y0 = 0;
+    memset(px, 0, sizeof g_px);
+    for (y = 0; y < k_surface[SIGN].h; y++)
+        for (x = 0; x < k_surface[SIGN].w; x++) {
+            uint32_t *d = &px[(y + k_surface[SIGN].y) * W + x + k_surface[SIGN].x];
+            blend(d, orange ? ORANGE : RED, (float)k_art.cam[y][x] / 64);
+            blend(d, RED, (float)k_art.ring[y][x] / 64);
+        }
+    for (v = limit > 999 ? 999 : limit; v; v /= 10) { s[n++] = (char)('0' + v % 10); all += (v % 10 == 1 ? 4 : w) + gap; }
+    for (x = SIGN_X - (all - gap) / 2 - (s[n - 1] == '1'); n--; x += (s[n] == '1' ? 4 : w) + gap) glyph(&c, s[n], (float)x + (s[n] == '1' ? .48f : 0), SIGN_Y - 5,   /* the 1 on whole pixels */
+                                                                                     s[n] == '1' ? 4 : (float)w, 10, 2, WHITE);
+    solid(px);
+}
+
+/* How many pixels of the distance bar are lit: full at show_m, none at the camera and past it. */
+static int dist_px(int dist_m, int show_m)
+{
+    int all = k_surface[DIST].w, px = show_m > 0 ? (dist_m * all + show_m / 2) / show_m : 0;
+    return dist_m <= 0 ? 0 : px > all ? all : px;
+}
+
+static void draw_dist(int lit, uint32_t *px)
+{
+    int x, y;
+    memset(px, 0, sizeof g_px);
+    for (y = 0; y < k_surface[DIST].h; y++)
+        for (x = 0; x < k_surface[DIST].w; x++) px[(y + k_surface[DIST].y) * W + x + k_surface[DIST].x] = x < lit ? WHITE : TRACK;
     solid(px);
 }
 
@@ -407,6 +486,7 @@ void hud_band_prepare(const hud_band_zones *z)
             float d = nearest(p, n, 0, (float)(i % W) + .5f, (float)(i / W) + .5f, &k_art.at[i]);
             k_art.cover[i] = unit(3 - d + .5f) * unit(k_art.at[i] + .5f);
         }
+        prepare_sign();
     }
     if (!k_art.have || z->yellow != k_art.yellow || z->red != k_art.red) {   /* the shift point changes no artwork */
         draw_art(z, g_px);
@@ -436,10 +516,17 @@ void hud_band_compose(const hud_band_zones *z, const hud_band_values *v, uint32_
     hud_band_prepare(z);
     memset(px, 0, sizeof one);
     draw_gear(v->gear, one); lay(px, one);
-    draw_fill(FOOT, left, one); lay(px, one);
-    draw_lights(lit, one); lay(px, one);
+    draw_fill(FOOT, left, 0, one); lay(px, one);
+    draw_fill(LEVEL, left, lit, one); lay(px, one);
     draw_art(z, one); lay(px, one);
-    draw_fill(LEVEL, left, one); lay(px, one);
+}
+
+void hud_band_compose_cam(const hud_band_zones *z, int limit, int dist_m, int show_m, int orange, uint32_t *px)
+{
+    static uint32_t one[PIXELS];
+    hud_band_prepare(z);
+    draw_dist(dist_px(dist_m, show_m), one); lay(px, one);
+    draw_sign(limit, orange, one); lay(px, one);
 }
 
 /* ---- sending ---- */
@@ -450,11 +537,12 @@ unsigned hud_band_depth(int level)
     return depth[level < 1 ? 0 : level > HUD_BAND_LEVELS ? HUD_BAND_LEVELS - 1 : level - 1];
 }
 
-void hud_band_init(hud_band *d) { memset(d, 0, sizeof *d); }
+void hud_band_init(hud_band *d) { memset(d, 0, sizeof *d); d->cam_step = -1; }
 
 void hud_band_forget(hud_band *d)
 {
     d->step = d->have = 0;
+    d->cam_step = -1;
     memset(d->len, 0, sizeof d->len);
 }
 
@@ -484,13 +572,12 @@ static int art_piece(hud_batch *b, hud_band *d)
 
 typedef struct { int n, k[4]; coded c[4]; } changes;
 
-/* Draws a small picture; it joins the changes when it differs from the one on the HUD. */
-static int change(hud_band *d, changes *l, int k, int value)
+/* Draws a small picture; it joins the changes when it differs from the one on the HUD. lit: the lights, for LEVEL. */
+static int change(hud_band *d, changes *l, int k, int value, int lit)
 {
     coded *c = &l->c[l->n];
     if (k == GEAR) draw_gear(value, g_px);
-    else if (k == LIGHTS) draw_lights(value, g_px);
-    else draw_fill(k, value, g_px);
+    else draw_fill(k, value, lit, g_px);
     if (code(g_px, k_surface[k].x, k_surface[k].y, k_surface[k].w, k_surface[k].h, c, HUD_BAND_BYTES)) return -1;
     if (d->len[k] == c->n && !memcmp(d->last[k], c->data, (size_t)c->n)) return 0;
     l->k[l->n++] = k;
@@ -521,14 +608,14 @@ static int send_changes(hud_batch *b, hud_band *d, const changes *l)
     return 0;
 }
 
-/* The bar: one picture; two when it jumps over the 2: up the bend first, down the straight part first, so it passes the 2 and never has a hole. */
-static int change_revs(hud_band *d, changes *l, int left, int down)
+/* The bar with its lights: one picture; two when it jumps over the 2: up the bend first, down the straight part first, so it passes the 2 and never has a hole. */
+static int change_revs(hud_band *d, changes *l, int left, int lit, int down)
 {
-    return change(d, l, down ? LEVEL : FOOT, left) | change(d, l, down ? FOOT : LEVEL, left);
+    return change(d, l, down ? LEVEL : FOOT, left, lit) | change(d, l, down ? FOOT : LEVEL, left, lit);
 }
 
 /* The first picture comes up as one: everything is sent while frame 38 is closed. */
-static int start_step(hud_batch *b, hud_band *d, const hud_band_values *v)
+static int start_step(hud_batch *b, hud_band *d, const hud_band_zones *z, const hud_band_values *v, uint32_t now)
 {
     static changes l;
     int bad = 0, r;
@@ -536,8 +623,8 @@ static int start_step(hud_batch *b, hud_band *d, const hud_band_values *v)
     switch (d->step) {
     case 0:
         d->start = *v;
-        bad = hud_set_visibility(b, HUD_BAND_FRAME, 0) | see(b, LEVEL, 0) | see(b, LIGHTS, 0);
-        d->shown = d->lit = d->chunk = 0;
+        bad = hud_set_visibility(b, HUD_BAND_FRAME, 0);
+        d->chunk = 0;
         d->step = 1;
         /* fall through */
     case 1:
@@ -546,15 +633,16 @@ static int start_step(hud_batch *b, hud_band *d, const hud_band_values *v)
         return bad || r < 0 ? -1 : 0;
     case 2:
         d->left = band_left(d->start.rpm);
-        bad = change_revs(d, &l, d->left, 0) || send_changes(b, d, &l) ||
-              see(b, ART, 1) || see(b, FOOT, 1) || see(b, GEAR, 1);
+        d->lit = hud_band_lights(z, d->start.rpm);
+        d->shown = d->lit > 0;
+        d->flash_ms = now;
+        bad = change_revs(d, &l, d->left, d->lit, 0) || send_changes(b, d, &l) ||
+              see(b, ART, 1) || see(b, LEVEL, 1) || see(b, FOOT, 1) || see(b, GEAR, 1);
         d->step = 3;
         return bad ? -1 : 0;
     default:
         d->gear = d->start.gear;
-        bad = change(d, &l, GEAR, d->gear) || send_changes(b, d, &l) || hud_set_visibility(b, HUD_BAND_FRAME2, 1) ||
-              hud_set_visibility(b, HUD_BAND_FRAME, 1) || see(b, LEVEL, 1);
-        b->together = 2;
+        bad = change(d, &l, GEAR, d->gear, 0) || send_changes(b, d, &l) || hud_set_visibility(b, HUD_BAND_FRAME, 1);
         d->step = 4;
         d->have = 1;
         return bad ? -1 : 0;
@@ -564,25 +652,21 @@ static int start_step(hud_batch *b, hud_band *d, const hud_band_values *v)
 static int run_step(hud_batch *b, hud_band *d, const hud_band_zones *z, const hud_band_values *v, uint32_t now, int debt)
 {
     static changes l;
-    int left = band_left(v->rpm), lit = hud_band_lights(z, v->rpm), show, event, revs, down = left > d->left, bad = 0;
+    int left = band_left(v->rpm), lit = hud_band_lights(z, v->rpm), show, lights, event, revs, bad = 0;
     uint32_t flash = d->flash_ms;
     if (d->lit == 10 && v->rpm >= z->limit - HUD_BAND_LIMIT_BACK) lit = 10;
     if (lit == 10 && d->lit != 10) flash = now;
     show = lit == 10 ? !((now - flash) / HUD_BAND_FLASH_MS & 1) : lit > 0;
-    event = v->gear != d->gear || show != d->shown || lit != d->lit;
+    lights = show != d->shown || lit != d->lit;
+    event = v->gear != d->gear || lights;
     revs = left != d->left && (lit != d->lit || (!d->hold && (event || now - d->sent_ms >= HUD_BAND_GAP_MS)));   /* lights and bar change as one */
     if (event ? debt > HUD_BAND_EVENT_MS : !revs || debt > HUD_BAND_REVS_MS) return 0;
     l.n = 0;
-    /* never lights over revs that do not call for them: fewer before the bar drops, more after it has risen; shown after their own picture */
-    if (down && lit && lit != d->lit) bad |= change(d, &l, LIGHTS, lit);
-    if (down) bad |= send_changes(b, d, &l) || (show != d->shown && see(b, LIGHTS, show));
-    if (down) l.n = 0;
-    if (revs) bad |= change_revs(d, &l, left, down);
-    if (v->gear != d->gear) bad |= change(d, &l, GEAR, v->gear);
-    if (!down && lit && lit != d->lit) bad |= change(d, &l, LIGHTS, lit);
+    if (!revs) left = d->left;
+    if (revs || lights) bad |= change_revs(d, &l, left, show ? lit : 0, left > d->left);
+    if (v->gear != d->gear) bad |= change(d, &l, GEAR, v->gear, 0);
     bad |= send_changes(b, d, &l);
-    if (!down && show != d->shown) bad |= see(b, LIGHTS, show);
-    if (revs) d->left = left;
+    d->left = left;
     d->gear = v->gear;
     d->shown = show;
     d->lit = lit;
@@ -590,31 +674,109 @@ static int run_step(hud_batch *b, hud_band *d, const hud_band_zones *z, const hu
     return bad ? -1 : 0;
 }
 
+/* Every byte sent is a debt, paid off at the budget's rate. */
+static int debt_of(const hud_band *d, uint32_t now) { return d->sent_ms ? (int32_t)(d->paid_ms - now) : 0; }
+
+static int pay(const hud_batch *b, unsigned was, hud_band *d, uint32_t now)
+{
+    uint32_t cost = 0;
+    unsigned i;
+    for (i = was; i < b->n; i++) cost += b->call[i].len;
+    if (debt_of(d, now) <= 0) d->paid_ms = now;
+    d->paid_ms += cost * 1000 / HUD_BAND_BYTES_PER_S;
+    return (int)(b->n - was);
+}
+
 int hud_band_frame(hud_batch *b, hud_band *d, const hud_band_zones *z, const hud_band_values *v, uint32_t now_ms)
 {
-    unsigned was = b->n, i;
-    uint32_t cost = 0;
-    int debt = d->sent_ms ? (int32_t)(d->paid_ms - now_ms) : 0, bad;
+    unsigned was = b->n;
+    int debt = debt_of(d, now_ms), bad;
     hud_band_prepare(z);
     if (d->step < 4) {
         if (d->step && debt > HUD_BAND_REVS_MS) return 0;
-        bad = start_step(b, d, v);
+        bad = start_step(b, d, z, v, now_ms);
     } else bad = run_step(b, d, z, v, now_ms, debt);
     if (bad) { b->n = was; hud_band_forget(d); return -1; }
     if (b->n == was) return 0;
-    for (i = was; i < b->n; i++) cost += b->call[i].len;
-    if (debt <= 0) d->paid_ms = now_ms;
-    d->paid_ms += cost * 1000 / HUD_BAND_BYTES_PER_S;
+    bad = pay(b, was, d, now_ms);
     d->sent_ms = now_ms ? now_ms : 1;
-    return (int)(b->n - was);
+    return bad;
 }
 
 int hud_band_clear(hud_batch *b, hud_band *d)
 {
-    int k, bad = hud_set_visibility(b, HUD_BAND_FRAME, 0) | see(b, LEVEL, 0);   /* frame 23 stays open: the app itself uses it */
-    for (k = 0; k < SURFACES; k++) if (k != LEVEL) bad |= see(b, k, 0);
-    for (k = 0; k < SURFACES; k++) bad |= hud_remove_all(b, k_surface[k].handle);
+    int k, step = d->cam_step, bad = hud_set_visibility(b, HUD_BAND_FRAME, 0);
+    for (k = 0; k < BAND_SURFACES; k++) bad |= see(b, k, 0);
+    for (k = 0; k < BAND_SURFACES; k++) bad |= hud_remove_all(b, k_surface[k].handle);
     b->together = b->n;
     hud_band_forget(d);
+    d->cam_step = step;   /* the camera warning is not part of the band: it stays */
+    return bad ? -1 : 0;
+}
+
+/* ---- the camera warning: its own two surfaces in frame 23, so it also shows without the band ---- */
+
+static int hide_cam(hud_batch *b, hud_band *d)
+{
+    d->cam_step = d->cam_key = 0;
+    return see(b, DIST, 0) | see(b, SIGN, 0);   /* a camera without its bar is still true; a bar without its camera is not */
+}
+
+static int send_dist(hud_batch *b, hud_band *d, int lit)
+{
+    static coded c;
+    uint8_t *o = d->cam_bar[d->cam_slot];
+    draw_dist(lit, g_px);
+    if (code(g_px, k_surface[DIST].x, k_surface[DIST].y, k_surface[DIST].w, k_surface[DIST].h, &c, HUD_BAND_CAM_BAR - 10)) return -1;
+    memcpy(o + 10, c.data, (size_t)c.n);
+    d->cam_slot = (d->cam_slot + 1) % HUD_BAND_SLOTS;
+    d->cam_px = lit;
+    return part_of(b, DIST, &c, 1, 1, o, c.n);
+}
+
+/* The camera and its limit go out in pieces while their surface is hidden, then they and the distance bar come up as one. */
+int hud_band_cam(hud_batch *b, hud_band *d, const hud_band_zones *z, int limit, int dist_m, int show_m, int orange, uint32_t now_ms)
+{
+    static coded sign;
+    unsigned was = b->n;
+    int key = limit > 0 ? limit * 2 + !!orange : 0, lit = dist_px(dist_m, show_m), bad = 0;
+    if (d->cam_step < 0 || (d->cam_step == 2 && key != d->cam_key)) {   /* gone, another camera, or not known what is on the HUD */
+        bad = hide_cam(b, d);
+        b->together = b->n;
+    } else if (!key) d->cam_step = d->cam_key = 0;
+    else if (debt_of(d, now_ms) > HUD_BAND_EVENT_MS || (d->cam_ms && now_ms - d->cam_ms < HUD_BAND_CAM_GAP_MS)) return 0;
+    else if (d->cam_step < 2 && (!d->cam_step || key != d->cam_key || d->cam_chunk * room_of(d, HUD_BAND_PIECE) < sign.n)) {
+        int room = room_of(d, HUD_BAND_PIECE), at, n;
+        uint8_t *o;
+        if (!d->cam_step || key != d->cam_key) {
+            hud_band_prepare(z);
+            draw_sign(limit, orange, g_px);
+            bad = code(g_px, k_surface[SIGN].x, k_surface[SIGN].y, k_surface[SIGN].w, k_surface[SIGN].h, &sign, HUD_BAND_CAM_STILL);
+            d->cam_step = 1;
+            d->cam_key = key;
+            d->cam_chunk = 0;
+        }
+        at = d->cam_chunk * room;
+        n = sign.n - at < room ? sign.n - at : room;
+        o = d->cam_still + d->cam_chunk * (room + 10);
+        memcpy(o + 10, sign.data + at, (size_t)n);
+        bad |= part_of(b, SIGN, &sign, ++d->cam_chunk, (sign.n + room - 1) / room, o, n);
+    } else if (d->cam_step == 1) {
+        bad = send_dist(b, d, lit) | hud_set_visibility(b, HUD_BAND_FRAME2, 1) | see(b, SIGN, 1) | see(b, DIST, 1);
+        b->together = 3;
+        d->cam_step = 2;
+    } else if (lit != d->cam_px) bad = send_dist(b, d, lit);
+    if (bad) { b->n = was; b->together = 0; d->cam_step = -1; return -1; }
+    if (b->n == was) return 0;
+    d->cam_ms = now_ms ? now_ms : 1;
+    was = (unsigned)pay(b, was, d, now_ms);
+    if (!d->sent_ms) d->sent_ms = d->cam_ms;
+    return (int)was;
+}
+
+int hud_band_cam_clear(hud_batch *b, hud_band *d)
+{
+    int bad = hide_cam(b, d) | hud_remove_all(b, k_surface[SIGN].handle) | hud_remove_all(b, k_surface[DIST].handle);
+    b->together = b->n;
     return bad ? -1 : 0;
 }

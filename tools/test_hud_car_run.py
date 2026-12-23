@@ -89,7 +89,7 @@ class CarRunTest(unittest.TestCase):
         # Run 10: C5g without the installed app's window drew 1 picture a second, no fair comparison with the band.
         c5g = worker_args(STEPS["C5g"], state)
         self.assertEqual(c5g[c5g.index("--in-flight") + 1], "32")
-        for step, level in (("C6a", "1"), ("C6b", "1"), ("C6c", "2"), ("C6d", "3")):
+        for step, level in (("C6a", "1"), ("C6b", "1"), ("C6c", "2"), ("C6d", "3"), ("C7a", "2")):
             args = worker_args(STEPS[step], state)
             self.assertEqual(args[args.index("--smooth") + 1], level)
             self.assertIn("--pipeline", args)
