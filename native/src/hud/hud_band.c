@@ -291,7 +291,8 @@ static void art_text(int half, int gear, hud_drive_mode mode, int hot)
 
 static void art_for(int half, const hud_band_zones *z, int hot, int gear, hud_drive_mode mode)
 {
-    int fresh = !k_art[half][hot].have, art = fresh || memcmp(z, &k_art[half][hot].z, sizeof *z), i;
+    int fresh = !k_art[half][hot].have, art = fresh || z->yellow != k_art[half][hot].z.yellow || z->red != k_art[half][hot].z.red ||
+        z->solid != k_art[half][hot].z.solid, i;   /* the shift point changes no artwork */
     if (!half) { gear = 0; mode = HUD_MODE_UNKNOWN; }   /* the top picture has neither */
     if (art) for (i = 0; i < LAYERS; i++) art_layer(half, z, hot, i);
     if (art || gear != k_art[half][hot].gear || (int)mode != k_art[half][hot].mode) art_text(half, gear, mode, hot);
@@ -344,6 +345,13 @@ void hud_band_layer(int half, int layer, const hud_band_zones *z, const hud_band
 }
 
 void hud_band_init(hud_band *d) { memset(d, 0, sizeof *d); }
+
+void hud_band_prepare(const hud_band_zones *z, int gear, hud_drive_mode mode)
+{
+    int half, hot;
+    for (half = 0; half < 2; half++)
+        for (hot = 0; hot < 2; hot++) art_for(half, z, hot, gear, mode);
+}
 
 void hud_band_forget(hud_band *d)
 {

@@ -40,7 +40,7 @@ hud-sportbar-qnx ──DSI──▶ DSYSMOSTServer (hu-jacinto) ──MOST──
 | `23` (`0x17`) | 250×116 | Navigation container: **`SetVisibility(0x17, 1)` is mandatory** before graphics appear; persists until sleep |
 | `26`/`27` (`0x1A`/`0x1B`) | Text areas | `TextareaSetText` + `SetVisibility` renders factory-font street/distance text (Latin & Cyrillic) `[verified]` |
 | `33`/`34`, `37`, `46` | 120×72 | Accepted, overlap `31`/`32`. **Always keep hidden** (see persistent state below) |
-| `24`/`25`, `39`/`40`, `44`/`45` | 250×27, 250×31, 184×89 | **Colour pictures** (`ImageAddBitmap 0xC05`), in frame `23` for `24`/`25` and frame `38` for the others `[static]` (emulated firmware, not yet the vehicle). Polygons there show nothing `[verified]` for `44`/`45` |
+| `24`/`25`, `39`/`40`, `44`/`45` | 250×27, 250×31, 184×89 | **Colour pictures** (`ImageAddBitmap 0xC05`), in frame `23` for `24`/`25` and frame `38` for the others `[verified]`. Polygons there show nothing `[verified]` for `44`/`45` |
 | `19`/`20` | 250×116 | Accepted, never visible: polygons `[verified]`, pictures `[static]` |
 
 Standard frame sequence: `ImageRemoveAllItems` on back buffer → set fill palette index → submit polygons (kind `2`/`3`, 1..99 vertices, concave polygons supported) → `SetVisibility(new, 1)` + `SwitchVisibility(old, new)`.

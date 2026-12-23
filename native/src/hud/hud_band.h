@@ -4,7 +4,7 @@
  *   44 the foot, the numbers, the gear and the mode, 45 the foot's fill (184x89, moved 66 px left).
  * A new picture replaces the old one on its surface, so the revs cost only the small fill; the artwork goes out when the gear, the
  * mode or the shift colour changes. Pure code: no I/O, no clocks.
- * Proven in the emulated 6WB (BO03), not on the car yet: .claude/stories/hud-polish/idrivedeck-bitmap.md. */
+ * Shown on the car in run 10 (2026-12-23): .claude/stories/hud-polish/car-run-10/README.md. */
 #ifndef HUD_BAND_H
 #define HUD_BAND_H
 
@@ -19,10 +19,10 @@ enum {
     HUD_BAND_BYTES = 5400,        /* the most one picture may take (seen: 4432) */
     HUD_BAND_PARTS = 14, HUD_BAND_SLOTS = 4, HUD_BAND_PART_MIN = 400,
     /* The MOST pipe and the head unit are shared with everything else in the car: 10 pictures a second at most (the revs come 10
-       times a second), and 10 KB/s on average. [inferred] about half of the 15-20 KB/s another 6WB car reached (7 KB in 360-490
-       ms); ours is unmeasured. Every byte sent is a debt paid off at that rate; the revs stop while it is above REVS_MS, a new
+       times a second), and 6 KB/s on average: this car takes pictures one after another at ~7.7 KB/s [car, run 10 C5e], and a longer
+       queue runs into the 1.5 s answer timeout. Every byte sent is a debt paid off at that rate; the revs stop while it is above REVS_MS, a new
        gear, mode or shift colour above EVENT_MS. Loads: skill system-limits, band_replay.c. */
-    HUD_BAND_GAP_MS = 100, HUD_BAND_BYTES_PER_S = 10000, HUD_BAND_REVS_MS = 500, HUD_BAND_EVENT_MS = 800
+    HUD_BAND_GAP_MS = 100, HUD_BAND_BYTES_PER_S = 6000, HUD_BAND_REVS_MS = 200, HUD_BAND_EVENT_MS = 300
 };
 
 /* rpm where each zone starts. Stock B58 figures until a log of this car (story hud-polish). shift: all red from here. */
@@ -40,6 +40,8 @@ typedef struct {
 
 void hud_band_zones_default(hud_band_zones *z);
 void hud_band_init(hud_band *d);
+/* Draws the fixed artwork ahead: ~4 s on the head unit [car], so call it before the link is opened, never while answers wait. */
+void hud_band_prepare(const hud_band_zones *z, int gear, hud_drive_mode mode);
 /* Draws one half (0 top, 1 low) as 0xAARRGGBB, w x h of its surface; black is transparent. */
 void hud_band_draw(int half, const hud_band_zones *z, const hud_band_values *v, uint32_t *px);
 /* One surface's picture: layer 0 the still artwork, 1 the fill alone. The fill over the artwork is hud_band_draw's picture. */

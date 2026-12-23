@@ -1484,6 +1484,49 @@ static void test_bitmap(void) {
     assert(!strcmp(hud_call_name(0xC05), "ImageAddBitmap"));
 }
 
+/* Car run 10, C5e (2026-12-23): the car takes pictures one after another at ~7.7 KB/s (1794 B in ~235 ms). Our limit was
+ * 10 KB/s, so the queue grew past the 1.5 s answer timeout. A hard drive over such a link must not time out. */
+static struct { uint16_t fkt; uint8_t p[2]; uint32_t due; } g_link[256];
+static unsigned g_nlink;
+static uint32_t g_link_now, g_link_free;
+static int link_send(void *u, const hud_call *c) {
+    (void)u;
+    assert(g_nlink < 256);
+    if ((int32_t)(g_link_now - g_link_free) > 0) g_link_free = g_link_now;
+    g_link_free += c->len * 1000u / 7700;
+    g_link[g_nlink].fkt = c->fkt;
+    memcpy(g_link[g_nlink].p, c->p, 2);
+    g_link[g_nlink++].due = g_link_free + 250;
+    return 0;
+}
+static void test_band_slow_link(void) {
+    static hud_band d;
+    static hud_batch b;
+    static hud_sender s;
+    hud_band_zones z;
+    uint32_t t;
+    hud_band_zones_default(&z);
+    hud_band_init(&d);
+    hud_sender_init(&s, link_send, NULL);
+    hud_sender_set_window(&s, 8);
+    hud_sender_set_pipeline(&s, 1);
+    for (t = 1000; t < 61000; t += 10) {   /* 3000..7000 rpm in 0.8 s, then the next gear */
+        hud_band_values v = { 3000 + (int)(t % 800) * 5, 1 + (int)(t / 800 % 8), HUD_MODE_SPORT };
+        g_link_now = t;
+        while (g_nlink && (int32_t)(t - g_link[0].due) >= 0) {
+            uint16_t fkt = g_link[0].fkt;
+            uint8_t p[2] = { g_link[0].p[0], g_link[0].p[1] };
+            memmove(&g_link[0], &g_link[1], --g_nlink * sizeof g_link[0]);
+            hud_sender_answer(&s, fkt, 0xD, p, 2, t);
+        }
+        hud_sender_tick(&s, t);
+        if (!hud_sender_ready(&s)) continue;
+        hud_batch_init(&b);
+        if (hud_band_frame(&b, &d, &z, &v, t) > 0) hud_sender_submit(&s, &b, t);
+    }
+    assert(s.st.done > 50 && s.st.timeouts == 0 && s.st.strays == 0);
+}
+
 /* The M band: what is drawn, how it is split over the two surfaces, and that only changes are sent. */
 static void test_band(void) {
     static uint32_t top[250 * 31], low[184 * 89], back[184 * 89];
@@ -1579,7 +1622,7 @@ static void test_band(void) {
             assert(hud_band_frame(&b, &d, &z, &v, now + (uint32_t)r * 100) >= 0);
             for (i = 0; i < b.n; i++) bytes += b.call[i].len;
         }
-        assert(bytes > 200000 && bytes < (30 + 2) * HUD_BAND_BYTES_PER_S);
+        assert(bytes > 150000 && bytes < (30 + 2) * HUD_BAND_BYTES_PER_S);
         now += 40000;
     }
     /* --part-bytes: the same pictures in small calls, for a car whose control channel refuses long ones */
@@ -1603,6 +1646,7 @@ static void test_band(void) {
 
 int main(void) {
     test_band();
+    test_band_slow_link();
     test_proto();
     test_bitmap();
     test_fields();

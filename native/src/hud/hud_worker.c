@@ -695,8 +695,15 @@ static int run_car(void)
     static hud_band band;
     hud_band_zones zones;
     unsigned band_bad = 0, band_fails = 0;
+    clock_t cpu0;
     int ncam = 0, cam_key = -1, cam_logged = -1, ink_red = -1, ink_orange = -1;
     uint32_t geo_at = 0, next_cam = 0, next_heading_log = 0;
+    hud_band_zones_default(&zones);
+    if (o.band) {   /* before the link is up: nothing answers us while we draw */
+        uint32_t t0 = now_ms();
+        hud_band_prepare(&zones, 1, o.mode == M_PARKED ? HUD_MODE_SPORT : HUD_MODE_UNKNOWN);
+        fprintf(stderr, "[hud] band artwork drawn in %u ms\n", now_ms() - t0);
+    }
     hud_most_set_instance((uint8_t)o.most_inst);
     rc = hud_most_open(5000);
     if (rc != HUD_MOST_UP) {
@@ -717,8 +724,8 @@ static int run_car(void)
     hud_live_init(&live);
     hud_band_init(&band);
     band.part = o.part_bytes;
-    hud_band_zones_default(&zones);
     start = next_stats = g_t0 = now_ms();
+    cpu0 = clock();
 
     if (o.mode == M_SIZE) {
         hud_batch_init(&b);
@@ -960,7 +967,7 @@ static int run_car(void)
                         v.mode = o.mode == M_PARKED ? HUD_MODE_SPORT : hud_live_mode(&live, t);
                         zones.shift = set.blink_rpm;
                         if (hud_band_frame(&b, &band, &zones, &v, t) > 0) {
-                            hud_sender_submit(&s, &b, t);
+                            hud_sender_submit(&s, &b, now_ms());   /* drawing takes time: t is already old */
                             drawn = 1;
                             if (o.mode == M_LIVE && a.have && !lag_wait) { lag_sample = last_sample; lag_done = s.st.done; lag_wait = 1; }
                         }
@@ -1033,7 +1040,7 @@ static int run_car(void)
     if (child > 0) { kill(child, SIGTERM); waitpid(child, NULL, 0); }
     if (fd >= 0) close(fd);
     if (o.mode == M_PARKED || o.mode == M_LIVE) {   /* our share of the head unit, which other apps need too */
-        double ran = (now_ms() - g_t0) / 1000.0, cpu = (double)clock() / CLOCKS_PER_SEC;
+        double ran = (now_ms() - g_t0) / 1000.0, cpu = (double)(clock() - cpu0) / CLOCKS_PER_SEC;
         fprintf(stderr, "[hud] load: %.2f s of processor time in %.1f s = %.1f%% of one core, %lu payload bytes = %.0f B/s, %u calls\n",
                 cpu, ran, ran > 0 ? 100 * cpu / ran : 0, g_sent, ran > 0 ? g_sent / ran : 0, s.st.calls);
     }

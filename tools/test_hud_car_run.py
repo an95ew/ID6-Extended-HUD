@@ -86,6 +86,9 @@ class CarRunTest(unittest.TestCase):
         for k in ("S0f", "S0l", "W1"):
             self.assertEqual(worker_args(STEPS[k], state).count("--container"), 1, k)
         self.assertNotIn("--palette", worker_args(STEPS["S0f"], state))
+        # Run 10: C5g without the installed app's window drew 1 picture a second, no fair comparison with the band.
+        c5g = worker_args(STEPS["C5g"], state)
+        self.assertEqual(c5g[c5g.index("--in-flight") + 1], "32")
         # Run 3, S0f as logged: the worker's alarm covered one page, not eight, and killed it mid-way (rc 142).
         log = ("[hud] 82/02 up, host 0101\n[hud] page 5 at 34.3 s: fill colours 32..39 left to right, 2273 ms, 0 errors,"
                " 0 timeouts\nAlarm clock \n[car-run] rc=142\n")

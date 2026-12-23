@@ -201,7 +201,7 @@ STEPS = {
                 30, "Video of the HUD, 30 s: how smooth is it?"),
     # What the band costs is only worth something next to what the installed bar costs, same revs, same 30 s.
     "C5g": Step("today's Sport Bar, same simulated revs, to compare the load with C5f, 30 s", "ours",
-                ["--draw-parked", "--pipeline", "--most-inst", "2", "--handles", "31,32", "--canvas", "120x72", "--container", "23",
+                ["--draw-parked", "--pipeline", "--most-inst", "2", "--handles", "31,32", "--canvas", "120x72", "--container", "23", "--in-flight", "32",
                  "--layout", "split", "--palette", "3,4,3,4,3,4,4", "--shift-colour", "4", "--backs", "fill", "--flash-ms", "0",
                  "--trace", "pull", "--seconds", "30"],
                 30, "Nothing to film: this one measures."),

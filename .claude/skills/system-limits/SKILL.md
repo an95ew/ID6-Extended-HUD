@@ -66,8 +66,9 @@ drive, 2026-12-22:
 
 What made it light: a new picture replaces the whole surface, so still artwork sits on one surface of a pair and the moving part on the other.
 
-The band is held to 10 KB/s (`HUD_BAND_BYTES_PER_S`) **[inferred]**: about half of what another 6WB car reached (7 KB in 360-490 ms). Our car's
-byte limit is unmeasured; until then don't raise it. Bytes, not calls, are what pictures cost.
+The band is held to 6 KB/s (`HUD_BAND_BYTES_PER_S`): the test vehicle takes queued pictures one after another at **~7.7 KB/s** **[verified, run 10]**, and a
+longer queue runs into the 1.5 s answer timeout. Don't raise it. The table above was replayed at the earlier 10 KB/s limit. Measured non-stop pull at 6 KB/s: band 2.5 pictures/s, 5.9 KB/s,
+3.4 % CPU; Sport Bar (window 32) 5.2/s, 2.6 KB/s, 1.7 % CPU. Bytes, not calls, are what pictures cost.
 The worker ends every drawing run with `[hud] load: … % of one core, … B/s`: read it on the car, not on the Mac.
 
 **Rules of thumb:** stay under **~75 calls/s** and **6 fps** (proven); a change that keeps the pipe saturated while cruising (not only during a pull) is a new load class and needs the car check. Rerun with RTT 200 and 300 to see the sensitivity.
