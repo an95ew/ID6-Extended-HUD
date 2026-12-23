@@ -33,6 +33,20 @@ The text areas `26`–`28` report 0×0 although text on `26` and `27` shows. A s
 What the factory navigation uses them for, on another 6WB car [reported: JayJay3071/nbt-android-auto]: 23 container, 24/25 road-sign row (pictures), 26–28 texts, 31/32 and 33/34 drawing
 pairs (31/32 in perspective), 35/36 lane row, 37 position arrow, 53 distance bar.
 
+### The micro map between the dials
+
+Handles `47`–`52` and `55` belong to a factory layer called micro map. It exists on `82/00` only.
+
+- `47` frame, `48`/`49` map (two buffers), `50`/`51` arrow, `52` position, `55` distance bar. [static]
+- It takes polygons only; a picture sent with `0xC05` is ignored. [static] Use polygon kind 3 for colours. [reported: st1ng, HMIEmu]
+- The firmware raises an exception above 3000 stored items or 100 points in one polygon. [static]
+- To show it: `SetVisibility` on `47` and `48`; no route needed. It sits at x 434–845, y 93–421 of the 1280×480 display, centred, and lies over the edges of the dials. [emulated]
+- Drawing into the hidden buffer and swapping with `SwitchVisibility` showed only whole pictures. [emulated]
+- Making frame `23` visible paints a background over the lower part of the micro map, so the road-sign strip `24`/`25` and the map don't go together. [emulated]
+- Not yet drawn on the reference car.
+- Full-colour pictures (`0xC05`) show on `24`/`25` only: sent to every handle from 1 to 64, no other one drew anything. [emulated]
+- **Never send a picture larger than its handle.** A 300×200 picture on `24` spilled out of the strip and then hung the cluster firmware. [emulated]
+
 ## Other clusters
 
 | Car | What differs | Tag |
