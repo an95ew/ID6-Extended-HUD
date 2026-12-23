@@ -73,12 +73,15 @@ The band is held to 6 KB/s (`HUD_BAND_BYTES_PER_S`): the test vehicle takes queu
 longer queue runs into the 1.5 s answer timeout. Don't raise it. The table above was replayed at the earlier 10 KB/s limit. Measured non-stop pull at 6 KB/s: band 2.5 pictures/s, 5.9 KB/s,
 3.4 % CPU; Sport Bar (window 32) 5.2/s, 2.6 KB/s, 1.7 % CPU. Bytes, not calls, are what pictures cost.
 
-**Smoothness levels** (`--smooth`, 2026-12-23, `band_replay` with cut pictures over the measured link; not yet on the vehicle):
+**Smoothness levels** (`--smooth`, 2026-12-23, `band_replay` with cut pictures over the measured link):
 
 | | Level 1 (2 under way) | Level 2 (3) | Level 3 (5) |
 |---|---|---|---|
 | Run 9's drive | 2.3/s, 2.5 KB/s | 2.6/s, 2.7 KB/s | 2.6/s, 2.8 KB/s (worst second 8.0 KB) |
 | Non-stop pull | 4.6/s, 4.4 KB/s | 5.6/s, 5.3 KB/s | 5.8/s, 5.4 KB/s (worst second 8.9 KB) |
+| **On the vehicle**, parked, simulated pull, 30 s | 7.7/s, 4.7 KB/s, 6.9 % CPU | 8.2/s, 5.2 KB/s, 7.6 % | 8.1/s, 5.2 KB/s, 7.6 % |
+
+On the vehicle the process with the MOST server (`HUJacintoStage1`) took ~2.7 % CPU at rest and ~5.7 % while the band drew. Level 2 is the default.
 
 The revs arrive ~10 times a second, so more than 10 pictures a second would be invented motion. When an answer takes over 600 ms the revs pause (`HUD_BAND_HOLD_MS`).
 The worker ends every drawing run with `[hud] load: … % of one core, … B/s`: read it on the car, not on the Mac.

@@ -15,6 +15,7 @@
 #define MAXPT 48
 #define X8    237  /* the end of the scale */
 #define UNDER 7.0f /* the fill's middle under the rail's; it is 6 px thick */
+#define ZONE  3    /* the yellow and red zone line: from 1 px of glass under the rail into the fill's track */
 
 enum { W = HUD_BAND_W, H = HUD_BAND_H_PX, PIXELS = W * H };
 enum { ART, LEVEL, FOOT, GEAR, LIGHTS, SURFACES };
@@ -292,7 +293,7 @@ static void solid(uint32_t *px)   /* the HUD keeps 6 bits a colour; black is gla
 
 enum { FIELD = 19, FIELD_X = 65, FIELD_Y = 17, FIELD_ROWS = 12 };   /* a light: 16 px and a gap of 3, slanted 1 px a row */
 
-/* Rail, notches, numbers, the gaps between the lights, the thin lines of the yellow and the red zone. This picture lies on top. */
+/* Rail, notches, numbers, the gaps between the lights, the line of the yellow and the red zone. This picture lies on top. */
 static void draw_art(const hud_band_zones *z, uint32_t *px)
 {
     static const struct { char c; float x, y; } num[5] = { { '0', 20, 68 }, { '2', 60, 37 }, { '4', 116, 37 }, { '6', 173, 37 }, { '8', 231, 37 } };
@@ -313,9 +314,9 @@ static void draw_art(const hud_band_zones *z, uint32_t *px)
         notch(&c, rail, fill, n, a, share, 2, WHITE);
     }
     notch(&c, rail, fill, n, rl - 1, .57f, 2, WHITE);
-    band_path(line, 2, &len);   /* between the rail and the fill, so the two never meet */
-    stroke(&c, line, n, 2, band_at(len, z->yellow), band_at(len, z->red) - 2, YELLOW);
-    stroke(&c, line, n, 2, band_at(len, z->red) + 2, len - 3, RED);
+    band_path(line, 2 + ZONE / 2.0f, &len);
+    stroke(&c, line, n, ZONE, band_at(len, z->yellow), band_at(len, z->red) - 2, YELLOW);
+    stroke(&c, line, n, ZONE, band_at(len, z->red) + 2, len - 3, RED);
     stroke(&c, rail, n, 2, 0, rl, WHITE);
     for (i = 0; i < 5; i++) glyph(&c, num[i].c, num[i].x, num[i].y, 10, 8, 2, WHITE);
     solid(px);
@@ -343,19 +344,21 @@ static void draw_lights(int lit, uint32_t *px)
     solid(px);
 }
 
-/* The whole bar: the fill with its cuts, 1 px of glass, then the red tip, 2 px, which no cut hides. */
+/* The whole bar: the fill with its cuts, 1 px of glass, then the red tip, 2 px, which no cut hides. From yellow on it leaves the zone line's
+   rows free, so that line is on top at any revs (the bar's surface lies over the artwork). */
 static void draw_bar(int left, uint32_t *px)
 {
     pt p[MAXPT];
-    float len, end;
+    float len, end, zone;
     int i;
     memset(px, 0, sizeof g_px);
     if (left < 0) return;
     band_path(p, UNDER, &len);
     end = len - (float)left;
+    zone = band_at(len, k_art.yellow) - 1;
     for (i = 24 * W; i < 70 * W; i++) {
         float a = k_art.cover[i], at = k_art.at[i];
-        if (a <= 0 || at > end + 1) continue;
+        if (a <= 0 || at > end + 1 || (at > zone && i < (24 + ZONE) * W)) continue;
         blend(&px[i], CREAM, a * unit(end - 3 - at + .5f) * (1 - k_art.hole[i]));
         blend(&px[i], RED, a * unit(at - (end - 2) + .5f) * unit(end - at + .5f));
     }

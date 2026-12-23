@@ -32,7 +32,7 @@ enum {
     HUD_BAND_LEVELS = 3
 };
 
-typedef struct { int yellow, red, shift, limit; } hud_band_zones;   /* yellow, red: the thin lines on the scale; shift, limit: the lights */
+typedef struct { int yellow, red, shift, limit; } hud_band_zones;   /* yellow, red: the zone line on the scale, on top of the bar; shift, limit: the lights */
 typedef struct { int rpm, gear; } hud_band_values;                  /* gear 0: not shown */
 
 typedef struct {

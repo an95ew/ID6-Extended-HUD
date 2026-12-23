@@ -1617,7 +1617,7 @@ static void test_band_look(void) {
     hud_band_compose(&z, &v, p);
     assert(AT(80, 27) == 0xF0ECC4 && AT(140, 27) == 0 && AT(140, 21) == 0xF4F4F4);     /* cream fill; nothing where it is empty; the rail */
     assert(AT(80, 55) == 0xF4F4F4 && AT(92, 27) == 0);                                  /* the gear is white; a cut at 3000 */
-    assert(AT(140, 24) == 0 && AT(85, 24) == 0 && AT(200, 23) == 0xF0D03C && AT(220, 23) == 0xF0302C && AT(200, 27) == 0);     /* thin zone lines */
+    assert(AT(140, 24) == 0 && AT(85, 24) == 0 && AT(200, 27) == 0);
     for (r = 0, i = -1; r <= 7300; r += 10) {                                           /* the lights: in order, one at a time, never back */
         int l = hud_band_lights(&z, r);
         assert(l >= (i < 0 ? 0 : i) && l <= (i < 0 ? 0 : i) + 1);
@@ -1633,8 +1633,16 @@ static void test_band_look(void) {
         for (x = 66; x < 236; x++) { reds += is_red(AT(x, 27)); creams += AT(x, 27) == 0xF0ECC4; }
         if (r > 2500) for (y = 28; y < 30; y++) for (x = 58; x < 62; x++) assert(AT(x, y) == 0xF0ECC4);   /* no seam before the cut at 2000 */
         if (r > 2100) {   /* the tip is whole, wherever it is: no cut hides it */
-            for (i = 0, y = 25; y < 31; y++) for (x = 60; x < 238; x++) i += is_red(AT(x, y));
-            assert(i >= 9 && (r < 2400 || i == 12));
+            int end = 0, tall;
+            for (i = 0, y = 25; y < 31; y++) for (x = 60; x < 238; x++) if (y > 25 || x < 190) { i += is_red(AT(x, y)); if (is_red(AT(x, y))) end = x; }
+            tall = end < 190 ? 12 : end == 190 ? 10 : 8;                                /* under the zone line the bar is 4 px high */
+            assert(i >= 9 - (tall < 12) && (r < 2400 || i == tall));
+        }
+        for (x = 190; x < 236; x++) {                                                   /* the zone line lies on top of the bar at any revs: 3 px, glass round it */
+            uint32_t want = x > 190 && x < 206 ? 0xF0D03C : x > 209 && x < 234 ? 0xF0302C : 0;
+            if (x >= 206 && x <= 209) continue;                                         /* the notch at 7000 */
+            for (y = 23; y < 26; y++) assert(AT(x, y) == want || x > 233);
+            assert(AT(x, 26) == 0 && (AT(x, 22) == 0 || x > 233));
         }
         assert(reds <= 2 && (r < 2600 || creams > (r - 2000) * 174 / 6000 - 22));       /* never a red band, at any revs: only its tip */
         assert(AT(80, 55) == 0xF4F4F4);                                                 /* nor a red gear */
@@ -1756,8 +1764,8 @@ static void test_band(void) {
             term_picture(got);
             {   /* one bar, no hole: one tip, and cream all the way before it */
                 int tip = 0, y;
-                for (y = 24; y < 70; y++) for (x = 0; x < 237; x++) tip += y != 23 && y != 24 && is_red(got[y * 250 + x]) && x + y > 72;
-                assert(tip >= 9 && tip <= 18);
+                for (y = 24; y < 70; y++) for (x = 0; x < 237; x++) tip += (y > 25 || (y == 25 && x < 190)) && is_red(got[y * 250 + x]) && x + y > 72;   /* rows 23..25 from 190 on: the zone line */
+                assert(tip >= 8 && tip <= 18);
             }
             if (!bytes) continue;
             for (x = 235; x > 66 && (got[27 * 250 + x] & 0xFFFFFF) != 0xF0ECC4; x--) { }

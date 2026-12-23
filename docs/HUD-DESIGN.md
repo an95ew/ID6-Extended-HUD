@@ -42,15 +42,15 @@ The palette limits polygons only. `ImageAddBitmap` carries a run-length coded pi
 | Size of one call | Up to 1,800 B as built (`--part-bytes N` for less); the largest call the vehicle has taken is 238 B | `[inferred]` |
 | Rate | Other cars: about 2–3 pictures/s; unmeasured here | `[inferred]` |
 
-**M band (`--scene band`, `hud_band.c`)**: a colour rev band in the look of the current BMW M cars' HUD. White rail with notches, a cream fill with a red tip that never changes colour, thin yellow and red zone lines, a white gear. The warning is a row of nine slanted fields above the rail: six yellow from 700 rpm before the shift point, three red from it, all red and flashing (200 ms on, off) over the limit. No driving mode; the space right of the gear stays empty for the camera warning. It is a worker option for tests; the app never passes it.
+**M band (`--scene band`, `hud_band.c`)**: a colour rev band in the look of the current BMW M cars' HUD. White rail with notches, a cream fill with a red tip that never changes colour, a 3 px yellow and red zone line in the bar's own track that stays on top of the fill at any revs (the fill leaves its rows free), a white gear. The warning is a row of nine slanted fields above the rail: six yellow from 700 rpm before the shift point, three red from it, all red and flashing (200 ms on, off) over the limit. No driving mode; the space right of the gear stays empty for the camera warning. It is a worker option for tests; the app never passes it.
 
-Its pictures follow three rules, learned on the emulated firmware (not yet on the vehicle), so that no frame shows a part of a change:
+Its pictures follow three rules, learned on the emulated firmware (run parked on the vehicle without errors, seen flawless by eye; not checked frame by frame there), so that no frame shows a part of a change:
 
 1. **One picture, one call.** The first part of a picture is written into its surface at once, and any other redraw can show it. Only the still artwork goes out in parts, before the HUD opens.
 2. **A moving picture always fills the same box** (type `0x81`, width and height in front of the pixels) and **is no higher than its surface**: 27 rows on `24`/`25`, 31 on `39`/`40`, 89 on `44`/`45`. Rows below that change one redraw later.
 3. **The order of the calls keeps the picture true after each of them.** The bend (`45`) moves below 2000 rpm, the straight part (`25`, on top) above it and also covers the bend's resting tip, so the bar is always one call. Lights go out before the bar drops and come on after it has risen.
 
-Surfaces: `40` artwork, `25` straight part, `45` bend, `44` gear, `39` lights. Load: 1.6–1.9 KB/s on a normal drive, 5.5 KB/s in a hard one, held to 6 KB/s on average (the vehicle takes about 7.7 KB/s) and 10 pictures/s, because the head unit and the MOST bus are shared with every other function of the car. `--smooth 1|2|3` lets 2, 3 or 5 pictures be under way at once; look and budget stay the same.
+Surfaces: `40` artwork, `25` straight part, `45` bend, `44` gear, `39` lights. Load: 1.6–1.9 KB/s on a normal drive, 5.5 KB/s in a hard one, held to 6 KB/s on average (the vehicle takes about 7.7 KB/s) and 10 pictures/s, because the head unit and the MOST bus are shared with every other function of the car. `--smooth 1|2|3` lets 2, 3 or 5 pictures be under way at once; look and budget stay the same; without the option it is level 2 (the owner's choice: parked on the vehicle the levels gave 7.7, 8.2 and 8.1 pictures/s at 4.7, 5.2 and 5.2 KB/s, without errors).
 
 ## Throughput and Protocol Limits
 

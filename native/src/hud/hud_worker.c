@@ -726,7 +726,7 @@ static int run_car(void)
     hud_live_init(&live);
     hud_band_init(&band);
     band.part = o.part_bytes;
-    if (o.band && o.pipeline) hud_sender_set_depth(&s, hud_band_depth(o.smooth));   /* no --smooth: level 1 */
+    if (o.band && o.pipeline) hud_sender_set_depth(&s, hud_band_depth(o.smooth ? o.smooth : 2));   /* no --smooth: level 2, the owner's choice after car run 11 */
     start = next_stats = g_t0 = now_ms();
     cpu0 = clock();
 
