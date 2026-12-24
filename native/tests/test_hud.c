@@ -773,7 +773,9 @@ static void test_app(void) {
         for (i = 0; i < VALUE_KINDS; i++) {
             hud_app_set_value(&b, i);
             hud_app_value_label(&b, 0, label, sizeof label);
-            snprintf(want, sizeof want, "Showing: %s", names[i]);
+            if (i) snprintf(want, sizeof want, "On: %s, revs +0.04 s", names[i]);   /* the owner: say the delay where it is turned on */
+            else snprintf(want, sizeof want, "Off. When on, revs up to 0.04 s later");
+            assert(strlen(label) <= 40);   /* the page cuts longer lines */
             assert(b.hud_value == i && !strcmp(label, want) && strlen(label) <= 40);
         }
         hud_app_value_label(&b, 1, label, sizeof label);

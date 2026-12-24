@@ -76,13 +76,13 @@ HmiMain3D ── libExtendedHUD.so        My Vehicle → ExtendedHUD menu, setti
              hud-sportbar-qnx         Draws to factory HUD over MOST FBlock 0x82 (HUDTerminal) inst 2
                │ posix_spawn                    ▲ UDP 127.0.0.1:42873: revs, gear, mode, GPS (from the plugin's CDS feed)
                ▼
-             shift-deck-qnx           Read-only OBD 01 0C (RPM) & 01 0D (speed) → DME 0x12 (HSFZ or MOST), the fallback
+             shift-deck-qnx           Read-only engine and gearbox reads (HSFZ or MOST): revs without CDS, the HUD value
 ```
 
 The camera warning matches the car's GPS position and heading (CDS `navigation.GPSPosition`, `navigation.GPSExtendedInfo`) against
 `cameras.txt` in the app folder every 200 ms, with the engine running and never over the factory navigation's own guidance.
 
-- **Read-only diagnostics:** `shift-deck-qnx` sends only OBD service `01` (`01 0C` RPM, `01 0D` speed) and never writes to any ECU.
+- **Read-only diagnostics:** `shift-deck-qnx` sends only read services (OBD `01`, UDS `22`), only when something is needed, and never writes to any ECU.
 - **No HMI-thread blocking:** All drawing and diagnostics run in dedicated child processes outside `HmiMain3D`.
 - **Single-sender safety:** Do not install or run alongside another HUD sender (`HudTest` / HUD Gauges, Wayglass); two HUDTerminal senders freeze the HUD. ExtendedHUD refuses to start when `HudTest` is present.
 

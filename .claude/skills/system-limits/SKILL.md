@@ -83,6 +83,20 @@ longer queue runs into the 1.5 s answer timeout. Don't raise it. The table above
 
 On the vehicle the process with the MOST server (`HUJacintoStage1`) took ~2.7 % CPU at rest and ~5.7 % while the band drew. Level 1 is the default since the first drive.
 
+**The live value** (2026-12-24, `band_replay RTT TRACE 0 1 VALUE`, a read every 260 ms, level 1), at 40 ms + bytes and at a slower 100 / 250 ms:
+
+| | off | boost in bar | boost in psi |
+|---|---|---|---|
+| Run 9's drive | 2.9 pictures/s, 1.3 KB/s | 5.5/s, 2.8 KB/s | 5.9/s, 2.2 KB/s |
+| Hard drive through the gears | 9.9/s, 5.5 KB/s | 10.3/s, 5.8 KB/s | 11.2/s, 5.7 KB/s |
+| Age of the revs when they appear, hard drive | 143 / 186 / 370 ms | 150 / 224 / 385 ms | 149 / 223 / 379 ms |
+| Age of the value when it appears, hard drive | – | 437 / 513 / 716 ms | 406 / 485 / 688 ms |
+
+The owner accepted up to +0.04 s on the revs (2026-12-24); the menu says it where the value is turned on, so correct that text if a change moves it. **Off must cost nothing** (owner): replayed against the release on the same raw revs,
+pictures, calls and bytes a second are the same, and the collector opened no connection in 20 s. Tried and dropped: the bar's cuts in the still artwork (367 B a picture on average instead of 478) hide the red tip at every 1000.
+Errors and timeouts 0 in all. Reads through the tunnel: ~4 a second for boost and AFR, 1 for temperatures, none without a value, with the bar hidden or the engine off (before: revs all the time).
+Emulated 6WB, 8 to 9 checked runs: 0 pictures with a flaw. Not yet measured on the car.
+
 The revs arrive ~10 times a second, so more than 10 pictures a second would be invented motion. While a call has waited over 120 ms the revs pause (`HUD_BAND_HOLD_MS`).
 
 **Delay** (first drive with the band, 2026-12-23; timed calls of runs 10 and 11): a picture is answered after **~40 ms + bytes / 7.7 KB/s**, one after another; show/hide calls take ~250 ms. While driving

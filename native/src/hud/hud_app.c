@@ -89,8 +89,9 @@ void hud_app_set_value(hud_settings *s, int kind)
 
 void hud_app_value_label(const hud_settings *s, int not_available, char *out, size_t cap)
 {
-    static const char *const k_name[VALUE_KINDS] = { "nothing", "Boost", "AFR", "Intake air", "Coolant", "Oil", "Trans temperature" };
-    snprintf(out, cap, "%s: %s", s->hud_value && not_available ? "Not on this car" : "Showing", k_name[s->hud_value]);
+    static const char *const k_name[VALUE_KINDS] = { "", "Boost", "AFR", "Intake air", "Coolant", "Oil", "Trans temperature" };
+    if (!s->hud_value) snprintf(out, cap, "Off. When on, revs up to 0.04 s later");
+    else snprintf(out, cap, not_available ? "Not on this car: %s" : "On: %s, revs +0.04 s", k_name[s->hud_value]);
 }
 
 void hud_app_set_units(hud_settings *s, int units)
