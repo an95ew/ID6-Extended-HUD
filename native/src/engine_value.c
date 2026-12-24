@@ -6,7 +6,7 @@
 
 enum { DME = 0x12, EGS = 0x18 };
 enum { REVS, WHO, AMBIENT, MAP_MAX, READING };
-enum { SLOW_AFTER = 3, SLOW_MS = 1000, REST_AFTER = 10, REST_MS = 30000, TEMP_MS = 1000, AMBIENT_MS = 60000 };
+enum { SLOW_AFTER = 3, SLOW_MS = 1000, REST_AFTER = 10, REST_MS = 30000, TEMP_MS = 1000, FAST_MS = 100 /* the HUD shows no more; only a direct gateway is faster */, AMBIENT_MS = 60000 };
 
 /* 22 F150 of the engines with the "dme8ff_r" description (B58 and its relatives; formulas read on a 340i) */
 static const uint32_t k_dme[] = {
@@ -83,6 +83,14 @@ int ev_next(struct ev_poll *p, uint64_t now, struct ev_request *q)
     p->sent = now;
     p->asked = p->kind;
     return 1;
+}
+
+unsigned ev_idle_ms(const struct ev_poll *p, uint64_t now)
+{
+    uint64_t at = now + 500;
+    if (p->revs && p->rev_due < at) at = p->rev_due;
+    if (p->kind && !(p->missing >> p->kind & 1) && p->due < at) at = p->due;
+    return at > now ? (unsigned)(at - now) : 0;
 }
 
 static void frame(struct ev_poll *p, struct ev_result *out, double milli, int state)
@@ -204,7 +212,7 @@ static void take(struct ev_poll *p, const uint8_t *d, int n, struct ev_result *o
         r = decode(p, d, n, &x);
         if (r < 0) { refuse(p, out); return; }
         if (r > 0) frame(p, out, x, VALUE_OK);
-        if (p->kind != VALUE_BOOST && p->kind != VALUE_AFR) p->due = p->sent + TEMP_MS;
+        p->due = p->sent + (p->kind == VALUE_BOOST || p->kind == VALUE_AFR ? FAST_MS : TEMP_MS);
     }
 }
 

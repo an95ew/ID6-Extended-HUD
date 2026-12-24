@@ -18,7 +18,7 @@ c -Isrc -Isrc/hud -O2 \
     src/most/*.c -lm -lsocket -o out/hud-sportbar-qnx
 
 c -Isrc -O2 \
-    src/collector.c src/gauge_core.c src/diag_link.c src/most/*.c -Lout -lm -lsocket -o out/shift-deck-qnx
+    src/collector.c src/engine_value.c src/gauge_core.c src/diag_link.c src/most/*.c -Lout -lm -lsocket -o out/shift-deck-qnx
 
 for f in out/hud-sportbar-qnx out/shift-deck-qnx; do
     shasum -a 256 "$f" 2>/dev/null || sha256sum "$f"

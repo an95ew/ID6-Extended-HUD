@@ -31,6 +31,8 @@ void ev_init(struct ev_poll *p);
 void ev_want(struct ev_poll *p, int revs, int kind);
 /* 1: send out, then give the answer to ev_answer; 0: nothing due. */
 int ev_next(struct ev_poll *p, uint64_t now, struct ev_request *out);
+/* How long nothing will be due, at most 500 ms. */
+unsigned ev_idle_ms(const struct ev_poll *p, uint64_t now);
 /* rc and negative as from diag_link_request (not -1: after a lost link start again with ev_init). */
 void ev_answer(struct ev_poll *p, const struct ev_request *q, int rc, unsigned negative, const uint8_t *reply, struct ev_result *out);
 

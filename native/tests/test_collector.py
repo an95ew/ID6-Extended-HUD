@@ -8,6 +8,7 @@ import socket
 import struct
 import subprocess
 import threading
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -118,6 +119,75 @@ class CollectorTest(unittest.TestCase):
                                   stream="stderr")
             self.assertEqual([f[1:3] for f in self.frames(listener, 2)], [(6250, 100), (6250, 101)])
         self.assertIn("reading 01 0D alone", err)
+
+    def on_demand(self, answers, script, seconds):
+        """The collector with --on-demand against a stand-in gateway; script(t) says what the worker wants. -> requests with their time, frames"""
+        got, frames, stop = [], [], threading.Event()
+        with socket.socket() as srv, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+            srv.bind(("127.0.0.1", 0)); srv.listen(); srv.settimeout(.2)
+            udp.bind(("127.0.0.1", 0)); udp.settimeout(.05)
+            t0 = time.monotonic()
+
+            def gateway():
+                while not stop.is_set():
+                    try:
+                        conn, _ = srv.accept()
+                    except TimeoutError:
+                        continue
+                    with conn:
+                        try:
+                            while True:
+                                size, _ = struct.unpack(">IH", exact(conn, 6))
+                                body = exact(conn, size)
+                                got.append((time.monotonic() - t0, body[2:].hex()))
+                                r = answers.get(body[2:].hex())
+                                conn.sendall(hsfz_frame(1, bytes([body[1], 0xF4]) + (bytes.fromhex(r) if r else bytes([0x7F, body[2], 0x31]))))
+                        except (EOFError, OSError):
+                            pass
+
+            thread = threading.Thread(target=gateway)
+            thread.start()
+            p = subprocess.Popen([BUILD / "shift-deck", "--host", "127.0.0.1", "--port", str(srv.getsockname()[1]), "--udp-port",
+                                  str(udp.getsockname()[1]), "--on-demand"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                peer, last = None, 0
+                while (t := time.monotonic() - t0) < seconds:
+                    try:
+                        data, peer = udp.recvfrom(64)
+                        frames.append((time.monotonic() - t0, data))
+                    except TimeoutError:
+                        pass
+                    want = script(t)
+                    if peer and want and t - last > .3:
+                        udp.sendto(struct.pack("=Iiii", 0x574E5431, *want, 0), peer)
+                        last = t
+                self.assertIsNone(p.poll())
+            finally:
+                p.terminate(); p.wait(5); stop.set(); thread.join(4)
+        return got, frames
+
+    ENGINE = {"010c": "410c61a8", "22f150": "62f1500f2424", "224201": "6242016500", "224205": "6242057d00"}
+
+    def test_on_demand_boost(self):
+        got, frames = self.on_demand(self.ENGINE, lambda t: (0, 1), 1.5)
+        asked = [r for _, r in got]
+        self.assertEqual(asked[0], "010c")
+        i = asked.index("22f150")
+        self.assertEqual(asked[i:i + 4], ["22f150", "224201", "224205", "224205"])
+        self.assertNotIn("010c", asked[i:])
+        values = [struct.unpack("=IiiiQ", d) for _, d in frames if len(d) == 24]
+        self.assertGreater(len(values), 5)
+        self.assertEqual(values[0][:4], (0x56414C31, 1, 149000, 0))
+        self.assertEqual(struct.unpack("=Qiiiiii", frames[0][1])[1], 6250)
+
+    def test_on_demand_silence(self):
+        got, _ = self.on_demand(self.ENGINE, lambda t: (0, 0), 3)
+        self.assertEqual([r for t, r in got if t > 1], [])
+
+    def test_on_demand_falls_back_to_revs(self):
+        got, _ = self.on_demand(self.ENGINE, lambda t: (0, 0) if t < 1 else None, 5)
+        self.assertEqual([r for t, r in got if 1 < t < 3], [])
+        self.assertEqual({r for t, r in got if t > 4.6}, {"010c"})
 
     def test_waits_for_busy_gateway(self):
         with socket.socket() as gateway, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as lock:

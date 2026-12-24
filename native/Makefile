@@ -17,7 +17,7 @@ HUD_HEADERS = src/hud/hud_app.h src/hud/hud_proto.h src/hud/hud_strip.h src/hud/
 build:
 	mkdir -p build
 
-build/shift-deck: src/collector.c $(CORE_LINK) $(MOST) tests/fake_most_env.c $(FAKE_DSI) $(HEADERS) $(MOST_HEADERS) | build
+build/shift-deck: src/collector.c src/engine_value.c src/engine_value.h $(CORE_LINK) $(MOST) tests/fake_most_env.c $(FAKE_DSI) $(HEADERS) $(MOST_HEADERS) | build
 	$(HOST_LINK) $(filter %.c,$^) -lm -o $@
 
 build/test-most: tests/test_most.c $(MOST) $(FAKE_DSI) $(MOST_HEADERS) | build
