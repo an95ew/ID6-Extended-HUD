@@ -1,9 +1,10 @@
 /* Load replay of the colour M band (hud_band.c, ImageAddBitmap): the recorded CDS RPM trace through the real drawing and
  * sender code with a simulated HUD.
- *   band_replay RTT TRACE [PART [LEVEL [VALUE]]]     (the rate limits are the build's: HUD_BAND_GAP_MS, HUD_BAND_BYTES_PER_S)
+ *   band_replay RTT TRACE [PART [LEVEL [VALUE [READ]]]]     (the rate limits are the build's: HUD_BAND_GAP_MS, HUD_BAND_BYTES_PER_S)
  *     RTT   ms per call answer (polygons on the car: ~250; pictures on other cars: 320-490; ours unknown)
  *     PART  bytes a call carries at most (--part-bytes), 0 = as large as they get;  LEVEL  --smooth 1..3
- *     VALUE 0 none, 1 boost in bar, 2 in psi: a made-up boost that follows the revs, read every 260 ms, in the worker's order
+ *     VALUE 0 none, 1 boost in bar, 2 in psi: a made-up boost that follows the revs, read every READ ms (260; the car answered in ~78 ms
+ *           on 2026-12-24, and the app reads at most every 100 ms), in the worker's order
  * Pictures go one after another at 7.7 KB/s, then take RTT (car run 10).
  * TRACE: "ms rpm [gear]" lines; without a gear it stays in 3rd. Drawing time is this computer's, not the head unit's. */
 #include "hud_band.h"
@@ -11,6 +12,7 @@
 #include "hud_sender.h"
 #include "hud_strip.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,14 +56,14 @@ int main(int argc, char **argv)
     int n = 0, i = 0;
     unsigned long pics = 0, active = 0;
     uint32_t sec = 0, next_read = 0, asked = 0;
-    int kind = argc > 5 ? atoi(argv[5]) : 0;
+    int kind = argc > 5 ? atoi(argv[5]) : 0, every = argc > 6 ? atoi(argv[6]) : 260;
     double boost = 0, was = 0;
     hud_value value;
     hud_band_side side;
     double raw = 0;
     clock_t t0 = 0, spent = 0;
     FILE *f;
-    if (argc < 3 || !(f = fopen(argv[2], "r"))) { fputs("usage: band_replay RTT TRACE [PART [LEVEL [VALUE]]]\n", stderr); return 2; }
+    if (argc < 3 || !(f = fopen(argv[2], "r"))) { fputs("usage: band_replay RTT TRACE [PART [LEVEL [VALUE [READ]]]]\n", stderr); return 2; }
     rtt = atoi(argv[1]);
     while (n < MAX_SAMPLES && fgets(line, sizeof line, f)) {
         G[n] = 3;
@@ -97,10 +99,10 @@ int main(int argc, char **argv)
             vf.milli = (int)boost;
             vf.sampled_ms = asked;
             if (asked) hud_value_feed(&value, &vf);
-            boost += (to - boost) * .4;
+            boost += (to - boost) * (1 - pow(.6, every / 260.0));
             was = raw;
             asked = now;
-            next_read = now + 260;
+            next_read = now + every;
         }
         for (j = 0; j < nq;)
             if (q[j].due <= now) {

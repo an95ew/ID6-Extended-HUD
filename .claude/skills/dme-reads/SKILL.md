@@ -26,6 +26,7 @@ collector ──HSFZ TCP 6801──▶ ZGW (gateway-ip.txt, default 169.254.21.3
 
 - `--transport auto` (default): uses HSFZ if the configured gateway responds, otherwise falls back to the MOST UDS tunnel after 5 failed HSFZ attempts. `--transport hsfz` requires `--host`; `--transport most` ignores `--host`.
 - **Reference test platform (2018 BMW F34 340i, B58, NBT Evo `NBTevo_X20511I`, split-node):** No HSFZ diagnostic gateway responds on ENET (HSFZ ident broadcast to UDP `6811` gets no reply; the only ENET neighbor `169.254.144.39` does not expose `6801`/`6811`/`22`/`80`), so `shift-deck-qnx` automatically falls back to **MOST** from `hu-omap`.
+- **Checking a value on a parked car:** `value_probe.c` (this folder) reads every HUD value and prints the raw replies. Run it from `/tmp/hud-run` on `hu-omap`. On 2026-12-24 the tunnel answered in 67-81 ms (`0x12`) and 50-56 ms (`0x18`), faster than below; the cause is unknown.
 - **MOST tunnel timing (verified on reference hardware):** ~270 ms per request (~550 ms per RPM + speed pair). Consumers must set their staleness limit comfortably above this; ExtendedHUD uses 2 s (`HUD_DRIVE_STALE_MS`; `drive_frame.h`'s 750 ms default targets HSFZ).
 - The collector monitors its parent process (`getppid()`) and exits cleanly if orphaned; `shift-deck-qnx` refuses to start standalone without a parent.
 
