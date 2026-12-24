@@ -141,6 +141,7 @@ class CollectorTest(unittest.TestCase):
                                 body = exact(conn, size)
                                 got.append((time.monotonic() - t0, body[2:].hex()))
                                 r = answers.get(body[2:].hex())
+                                if r == "": continue   # silent
                                 conn.sendall(hsfz_frame(1, bytes([body[1], 0xF4]) + (bytes.fromhex(r) if r else bytes([0x7F, body[2], 0x31]))))
                         except (EOFError, OSError):
                             pass
@@ -178,6 +179,17 @@ class CollectorTest(unittest.TestCase):
         self.assertGreater(len(values), 5)
         self.assertEqual(values[0][:4], (0x56414C31, 1, 149000, 0))
         self.assertEqual(struct.unpack("=Qiiiiii", frames[0][1])[1:4], (-1, -1, -1))   # the first frame only says where it is
+
+    def test_on_demand_silent_unit(self):
+        """A unit that does not answer over the gateway is asked less and less, the standard values take over, and the revs keep coming."""
+        quiet = {"22f150": "", "010c": "410c61a8", "014f": "414f00000000", "0133": "413364", "010b": "410bc8"}
+        got, frames = self.on_demand(quiet, lambda t: (0, 1), 14)
+        self.assertEqual(sum(r == "22f150" for _, r in got), 3)
+        values = [struct.unpack("=IiiiQ", d) for _, d in frames if len(d) == 24]
+        self.assertGreater(len(values), 5)
+        self.assertEqual(values[0][:4], (0x56414C31, 1, 100000, 0))
+        got, _ = self.on_demand(quiet, lambda t: (1, 1), 6)
+        self.assertGreater(sum(r == "010c" for _, r in got), 2)
 
     def test_on_demand_obeys_only_the_worker(self):
         got, _ = self.on_demand(self.ENGINE, lambda t: (0, 1), 1, stranger=True)

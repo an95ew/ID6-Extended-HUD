@@ -33,13 +33,13 @@ struct geo_frame {
 /* The one live value on the HUD (menu "HUD value"), from the collector; and what the worker wants read, sent back to the address the
    collector's frames come from. Same port, told apart by size, then magic. */
 enum { VALUE_OFF, VALUE_BOOST, VALUE_AFR, VALUE_INTAKE, VALUE_COOLANT, VALUE_OIL, VALUE_TRANS, VALUE_KINDS };
-enum { VALUE_OK, VALUE_NOT_AVAILABLE };
+enum { VALUE_OK, VALUE_NOT_AVAILABLE, VALUE_NO_READING };
 enum { VALUE_MAGIC = 0x56414C31, WANT_MAGIC = 0x574E5431 };   /* "VAL1", "WNT1" */
 struct value_frame {          /* 24 bytes */
     uint32_t magic;
     int32_t kind;
     int32_t milli;            /* boost in Pa, AFR x 1000, degrees C x 1000 */
-    int32_t state;            /* VALUE_NOT_AVAILABLE: this car does not give it; milli is 0 */
+    int32_t state;            /* VALUE_NOT_AVAILABLE: this car does not give it; VALUE_NO_READING: not now, it is outside what the sensor measures; milli is 0 */
     uint64_t sampled_ms;      /* when it was asked for: it is never newer than this says */
 };
 struct want_frame {           /* 16 bytes */

@@ -123,8 +123,8 @@ static void run_on_demand(struct diag_link *link, int sock, const struct sockadd
             if (!was_up) fputs("[collector] on demand\n", stderr);
             was_up = 1;
             rc = diag_link_request(link, q.ecu, q.uds, q.n, q.prefix, q.pn, reply, sizeof reply, 250, &negative);
-            if (rc == -1) diag_link_drop(link);
-            else {
+            if (rc == -1) { diag_link_drop(link); rc = -3; }   /* over the gateway a silent unit ends like this: it counts as silent */
+            {
                 ev_answer(&poll_, &q, rc, negative, reply, &r);
                 if (r.rpm >= 0) {
                     struct drive_frame f = { bd_mono_ms(), r.rpm, -1, -1, -1, DRIVE_SRC_OBD, 0 };

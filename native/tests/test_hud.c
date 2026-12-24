@@ -681,6 +681,15 @@ static void test_value(void) {
     /* another kind in the menu: empty until its own reading; the other's late frame is ignored */
     hud_value_want(&v, VALUE_OIL, 0); hud_value_look(&v, 1, 3500, &t); assert(!t.digits[0]);
     feed(&v, VALUE_BOOST, 20000, 3500); hud_value_look(&v, 1, 3500, &t); assert(!t.digits[0]);
+    {   /* "no reading" empties the place at once; "not on this car" counts for the value it names, whatever is chosen by then */
+        struct value_frame f = { VALUE_MAGIC, VALUE_AFR, 0, VALUE_NO_READING, 9000 };
+        hud_value w;
+        hud_value_init(&w); hud_value_want(&w, VALUE_AFR, 0);
+        feed(&w, VALUE_AFR, 12200, 8900); hud_value_look(&w, 1, 9000, &t); assert(!strcmp(t.digits, "12.2"));
+        hud_value_feed(&w, &f); hud_value_look(&w, 1, 9000, &t); assert(!t.digits[0] && !hud_value_missing(&w));
+        f.kind = VALUE_OIL; f.state = VALUE_NOT_AVAILABLE; hud_value_feed(&w, &f);
+        assert(!hud_value_missing(&w)); hud_value_want(&w, VALUE_OIL, 0); assert(hud_value_missing(&w));
+    }
     feed(&v, VALUE_OIL, 90000, 3600); hud_value_look(&v, 1, 8500, &t); assert(!strcmp(t.digits, "90"));
     hud_value_look(&v, 1, 8700, &t); assert(!t.digits[0]);
     /* units alone: the same reading in the new unit */
@@ -1683,6 +1692,7 @@ static void term_take(const hud_batch *b, unsigned from) {
         const uint8_t *p = hud_call_bytes(&b->call[i]);
         int k = p[1], n = b->call[i].len;
         assert(hud_call_valid(&b->call[i]) && p[0] == 0 && k < 64);
+        assert(b->call[i].fkt != 0x204 || k != 23 || p[2]);   /* 23 is the factory nav container: shown, as ever, but never hidden */
         if (b->call[i].fkt == 0x204) g_surf[k].shown = p[2];
         else if (b->call[i].fkt == 0x220) g_surf[k].have = 0;
         else {
@@ -1909,7 +1919,7 @@ static void test_band_area(void) {
         g_surf[25].shown = g_surf[24].shown = g_surf[23].shown = 1;         /* left behind by a worker that died */
         hud_band_init(&d);
         hud_batch_init(&b);
-        assert(hud_band_area(&b, &d, &z, &nothing, now += 500) == 3);       /* so it hides them first, and only once */
+        assert(hud_band_area(&b, &d, &z, &nothing, now += 500) == 2);       /* so it hides them first, and only once */
         term_take(&b, 0);
         assert(!g_surf[25].shown && !g_surf[24].shown);
         hud_batch_init(&b);
@@ -1949,7 +1959,7 @@ static void test_band_area(void) {
             if (d.area != 2) assert(!g_surf[25].shown && !g_surf[24].shown);
         }
         hud_batch_init(&b);
-        assert(hud_band_area(&b, &d, &z, &nothing, now += 10) == 3 && b.together == 3);   /* it goes at once */
+        assert(hud_band_area(&b, &d, &z, &nothing, now += 10) == 2 && b.together == 2);   /* it goes at once */
         term_take(&b, 0);
         hud_batch_init(&b); assert(!hud_band_area_clear(&b, &d)); term_take(&b, 0);
         assert(!g_surf[24].have && !g_surf[25].have && !g_surf[24].shown && !g_surf[25].shown);
@@ -2080,7 +2090,7 @@ static void test_band_value(void) {
     }
     for (n = 0; n < 6; n++) area_go(&d, &z, &o, now += 200);   /* it belongs to the bar: both go in one batch, and it is never there without the bar */
     hud_batch_init(&b); assert(!hud_band_clear(&b, &d)); term_take(&b, 0);
-    assert(d.area == 0 && !g_surf[23].shown && !g_surf[24].shown && !g_surf[25].shown && b.call[0].fkt == 0x204 && hud_call_bytes(&b.call[0])[1] == 23);
+    assert(d.area == 0 && !g_surf[24].shown && !g_surf[25].shown && b.call[0].fkt == 0xC05 && b.call[0].len <= 200);   /* the first call, small, takes digits and name away together */
     /* a slow load: the number stands still, but not for long */
     memset(none, 0, sizeof none);
     memset(g_surf, 0, sizeof g_surf); hud_band_init(&d);

@@ -60,6 +60,12 @@ static int missing(struct ev_poll *p, int kind)
     struct value_frame v;
     return value(p, 60000, &v) && v.kind == kind && v.state == VALUE_NOT_AVAILABLE;
 }
+/* An answer that is no reading says so at once, with every read: the last number must not stay on the HUD. */
+static int no_reading(struct ev_poll *p, int kind)
+{
+    struct value_frame v;
+    return value(p, 600, &v) && v.kind == kind && v.state == VALUE_NO_READING && !v.milli;
+}
 #define B58 says("1222F150", "\x0F\x24\x24", 3)
 #define S55 says("1222F150", "\x0F\x1E\xA0", 3)
 
@@ -71,7 +77,7 @@ static void test_known_engine_boost(void)
     assert(gives(&p, VALUE_BOOST, 149000));
     assert(!asked("1201"));
     says("12224205", "\xFF\xFF", 2);                                    /* 512 kPa: not a reading */
-    { struct value_frame v; assert(!value(&p, 5000, &v)); }
+    assert(no_reading(&p, VALUE_BOOST) && no_reading(&p, VALUE_BOOST));
 }
 static void test_unknown_engine_uses_obd(void)
 {
@@ -93,17 +99,16 @@ static void test_clipped_map_is_no_reading(void)
     struct value_frame v;
     quiet_car(); S55; says("12010B", "\xFF", 1); says("120133", "\x64", 1); says("12014F", "\0\0\0\x33", 4);
     ev_init(&p); ev_want(&p, 0, VALUE_BOOST);
-    assert(!value(&p, 20000, &v) && asked("12010B") > 20);
+    assert(value(&p, 5000, &v) && v.state == VALUE_NO_READING && no_reading(&p, VALUE_BOOST));
 }
 static void test_afr(void)
 {
     struct ev_poll p;
-    struct value_frame v;
     quiet_car(); B58; says("12225889", "\x10\x00", 2);
     ev_init(&p); ev_want(&p, 0, VALUE_AFR);
     assert(gives(&p, VALUE_AFR, 14700));
     says("12225889", "\xFF\xFF", 2);                                    /* lift-off: leaner than the sensor measures */
-    assert(!value(&p, 5000, &v));
+    assert(no_reading(&p, VALUE_AFR));
     quiet_car(); S55; refuses("120134", 0x12); says("120124", "\x80\x00\0\0", 4);
     ev_init(&p); ev_want(&p, 0, VALUE_AFR);
     assert(gives(&p, VALUE_AFR, 14700) && !asked("12225889") && asked("120134") == 1);

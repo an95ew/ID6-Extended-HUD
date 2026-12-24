@@ -32,7 +32,7 @@ HmiMain3D ── libExtendedHUD.so        HMI menu, settings persistence, worker
 
 - The plugin persists configuration to `settings.txt` in its installation directory (`sport_bar`, `always`, `shift_rpm`, `blink_rpm`, `cameras`, `cam_dist`, `cam_orange`, `hud_value`, `units`, etc.) using atomic write-and-rename. The worker reloads the file every second.
 - The worker runs only while **Show Sport Bar** or **Show camera warning** is enabled, and clears its HUD canvas when stopped.
-- The OBD collector (`native/src/collector.c` → `shift-deck-qnx`) is strictly read-only: OBD service `01` and UDS service `22` requests, nothing else. It asks only what the worker tells it to (`--on-demand`) and is silent otherwise, also with the engine off. The worker starts it again after 2, 5, 15, then every 60 s if it ends. Its UDP port (`42873`) is distinct from `DRIVE_PORT` (`42863`) so it can coexist with ShiftDeck if installed.
+- The OBD collector (`native/src/collector.c` → `shift-deck-qnx`) is strictly read-only: OBD service `01` and UDS service `22` requests, nothing else. It asks only what the worker tells it to (`--on-demand`) and is silent otherwise. Only when CDS sends no revs does it keep asking for them, at least once a second, also with the engine off. The worker starts it again after 2, 5, 15, then every 60 s if it ends. Its UDP port (`42873`) is distinct from `DRIVE_PORT` (`42863`) so it can coexist with ShiftDeck if installed.
 - Primary vehicle telemetry comes from the HMI Car Data Service (CDS, below): engine RPM approximately every 100 ms, with gear and driving mode reported on change. The OBD collector (~260 ms per request over the MOST tunnel) acts as an automatic fallback when CDS is idle. Frames older than 2 s are treated as stale and not rendered.
 
 ## HUD Terminal (`0x82/02`)
@@ -51,11 +51,11 @@ On that canvas each frame sends `ImageRemoveAllItems` on the back buffer, sets t
 
 The **Sport Bar** is a colour band from 0 to 8,000 RPM with the current gear under it. It displays only when the engine is running and the transmission is in D, S, or M (including idle). With the engine off or in P, N, or R it stays clear. Gear data comes strictly from CDS `driving.gear` and is never estimated from RPM and speed; unmapped raw values are treated as non-drive states. Shift lights come on above the band: yellow from 700 RPM before the configured **Shift point** (`6,200–6,600` RPM, default `6,400`), red from it, all red and flashing over the limit. The **speed-camera warning** sits beside the gear, and shows in the same place when the band is off.
 
-**HUD value (not released yet, not yet tried on a car).** One live number of your choice right of the gear, with its name and unit: boost, AFR, intake air, coolant, oil or transmission temperature. It belongs to the Sport Bar: it shows only while the bar does, and goes with it. A speed-camera warning takes its place and gives it back. No reading, or one older than 1.5 s (temperatures 5 s): the place stays empty, never an old or estimated number.
+**HUD value (not released yet, not yet tried on a car).** One live number of your choice right of the gear, with its name and unit: boost, AFR, intake air, coolant, oil or transmission temperature. It belongs to the Sport Bar: it shows only while the bar does, and goes with it. A speed-camera warning takes its place and gives it back. No reading, one outside what the sensor measures, or one older than 1.5 s (temperatures 5 s): the place stays empty, never an old or estimated number.
 
 | Value | Asked from the car | Any other car |
 |---|---|---|
-| Boost | `22 4205` − `22 4201` on B58 engines the app knows by `22 F150` | `01 0B` − `01 33`, in whole kPa; "Not on this car" if the sensor stops at 255 kPa |
+| Boost | `22 4205` − `22 4201` on B58 engines the app knows by `22 F150` | `01 0B` − `01 33`, in whole kPa; empty while the sensor is at its end (255 kPa on many cars, about 1.5 bar) |
 | AFR | `22 5889` on the same engines | `01 34` or `01 24`; empty when leaner than the sensor can measure |
 | Intake air, coolant, oil | `01 0F`, `01 05`, `01 5C` | the same |
 | Transmission | `22 DA12` or `22 6000` on gearboxes the app knows by `22 F150` | "Not on this car" |

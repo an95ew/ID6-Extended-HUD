@@ -73,8 +73,7 @@ int ev_next(struct ev_poll *p, uint64_t now, struct ev_request *q)
     int value = p->kind && !(p->missing >> p->kind & 1) && now >= p->due, revs = p->revs && now >= p->rev_due;
     if (!value && !revs) return 0;
     memset(q, 0, sizeof *q);
-    p->last_value = value && !(revs && p->last_value);
-    if (p->last_value) want_value(p, now, q);
+    if (value && !(revs && p->last_value)) want_value(p, now, q);
     else { p->what = REVS; obd(q, 0x0C); }
     q->pn = q->n;
     q->prefix[0] = q->uds[0] + 0x40;
@@ -211,7 +210,7 @@ static void take(struct ev_poll *p, const uint8_t *d, int n, struct ev_result *o
     default:
         r = decode(p, d, n, &x);
         if (r < 0) { refuse(p, out); return; }
-        if (r > 0) frame(p, out, x, VALUE_OK);
+        frame(p, out, r > 0 ? x : 0, r > 0 ? VALUE_OK : VALUE_NO_READING);
         p->due = p->sent + (p->kind == VALUE_BOOST || p->kind == VALUE_AFR ? FAST_MS : TEMP_MS);
     }
 }
@@ -221,6 +220,7 @@ void ev_answer(struct ev_poll *p, const struct ev_request *q, int rc, unsigned n
     int busy = rc == -2 && (negative == 0x21 || negative == 0x22);   /* busy, conditions not correct now */
     memset(out, 0, sizeof *out);
     out->rpm = -1;
+    p->last_value = p->what != REVS;                    /* turns count what was really sent */
     if (p->what == REVS) {
         if (rc == 4) out->rpm = (reply[2] * 256 + reply[3]) / 4;
         if (rc > 0) { p->rev_fails = 0; p->rev_due = 0; }

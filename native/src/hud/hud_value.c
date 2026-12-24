@@ -21,13 +21,11 @@ void hud_value_want(hud_value *v, int kind, int units)
 
 void hud_value_feed(hud_value *v, const struct value_frame *f)
 {
-    if (!v->kind || f->kind != v->kind) return;
-    if (f->state != VALUE_OK) {
-        v->missing |= 1u << v->kind;
-        v->have = v->held = 0;
-        return;
-    }
-    v->missing &= ~(1u << v->kind);
+    if (f->kind <= VALUE_OFF || f->kind >= VALUE_KINDS) return;
+    if (f->state == VALUE_NOT_AVAILABLE) v->missing |= 1u << f->kind;   /* said once: also when another one is chosen by now */
+    else v->missing &= ~(1u << f->kind);
+    if (f->kind != v->kind) return;
+    if (f->state != VALUE_OK) { v->have = v->held = 0; return; }
     v->have = 1;
     v->milli = f->milli;
     v->at = (uint32_t)f->sampled_ms;

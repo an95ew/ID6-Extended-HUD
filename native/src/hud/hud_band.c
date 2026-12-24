@@ -844,11 +844,22 @@ int hud_band_clear(hud_batch *b, hud_band *d)
 
 /* ---- the area: two surfaces of frame 23, so it also shows without the band ---- */
 
-/* The frame first: one call takes all of it away. What was loaded into the hidden 25 stays there. */
+static int send_area(hud_batch *b, hud_band *d, int k);
+
+/* Only our surfaces, never frame 23: it is the factory nav container, and what else hides with it is not known. With the name on 25, black there first:
+   25 covers all of the value, so digits and name go in that one call. The camera's bar goes before the camera. What was loaded into a hidden 25 stays there. */
 static int hide_area(hud_batch *b, hud_band *d)
 {
+    int i, bad = 0;
+    unsigned was = b->n;
+    if (d->named) {
+        for (i = 0; i < PIXELS; i++) g_px[i] = 0xFF000000u;
+        bad = send_area(b, d, SIGN);
+    }
     d->area = d->named = 0;
-    return hud_set_visibility(b, HUD_BAND_FRAME2, 0) | see(b, DIST, 0) | see(b, SIGN, 0);
+    bad |= see(b, DIST, 0) | see(b, SIGN, 0);
+    b->together = b->n - was;
+    return bad;
 }
 
 /* The picture in g_px, into the whole box of surface k, in one call. */
@@ -908,7 +919,7 @@ static int area_step(hud_batch *b, hud_band *d, const hud_band_zones *z, const h
     int wait = debt > HUD_BAND_EVENT_MS || (d->area_ms && now - d->area_ms < HUD_BAND_CAM_GAP_MS);
     if (d->area < 0 || (d->area == 2 && key != d->cam_key && !has) ||                         /* not known what is on the HUD; gone, or another camera */
         (d->area == 1 && (!has || !same_name(d, &s->value) || (key && !d->named && d->full && now - d->load_ms > HUD_BAND_FROZEN_MS)))) {
-        if (d->area) { if (d->area != 1) d->cam_key = 0; b->together = 3; return hide_area(b, d); }
+        if (d->area) { if (d->area != 1) d->cam_key = 0; return hide_area(b, d); }
     }
     if (wait) return 0;
     if (d->area == 2 && key != d->cam_key) {                                                  /* the value again, under the cover */
