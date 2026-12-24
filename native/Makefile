@@ -26,6 +26,9 @@ build/test-most: tests/test_most.c $(MOST) $(FAKE_DSI) $(MOST_HEADERS) | build
 build/test-diag-link: tests/test_diag_link.c $(CORE_LINK) $(MOST) tests/fake_most_env.c $(FAKE_DSI) $(HEADERS) $(MOST_HEADERS) | build
 	$(HOST_LINK) $(filter %.c,$^) -lm -o $@
 
+build/test-engine-value: tests/test_engine_value.c src/engine_value.c src/engine_value.h src/drive_frame.h | build
+	$(CC) $(CFLAGS) -Isrc $(filter %.c,$^) -lm -o $@
+
 build/test-hud: tests/test_hud.c $(HUD) $(HUD_HEADERS) | build
 	$(CC) $(CFLAGS) -Isrc $(filter %.c,$^) -lm -o $@
 
@@ -37,7 +40,8 @@ test-hud: build/test-hud build/hud-worker
 	./build/test-hud
 	$(PYTHON) -B tests/test_hud_worker.py
 
-test: test-hud build/shift-deck build/test-most build/test-diag-link
+test: test-hud build/shift-deck build/test-most build/test-diag-link build/test-engine-value
+	./build/test-engine-value
 	./build/test-most
 	./build/test-diag-link
 	$(PYTHON) -B tests/test_collector.py
