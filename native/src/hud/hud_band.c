@@ -831,8 +831,9 @@ int hud_band_frame(hud_batch *b, hud_band *d, const hud_band_zones *z, const hud
 
 int hud_band_clear(hud_batch *b, hud_band *d)
 {
-    int k, area = d->area, bad = hud_set_visibility(b, HUD_BAND_FRAME, 0);
-    if (area == 1) { bad |= hide_area(b, d); area = 0; }   /* the value belongs to the band; the camera warning does not and stays */
+    int k, area = d->area, bad = 0;
+    if (area == 1) { bad = hide_area(b, d); area = 0; }   /* the value belongs to the band and is never there without it; the camera warning stays */
+    bad |= hud_set_visibility(b, HUD_BAND_FRAME, 0);
     for (k = 0; k < BAND_SURFACES; k++) bad |= see(b, k, 0);
     for (k = 0; k < BAND_SURFACES; k++) bad |= hud_remove_all(b, k_surface[k].handle);
     b->together = b->n;

@@ -763,6 +763,55 @@ static void test_app(void) {
         hud_app_cam_dist_label(&b, label, sizeof label);
         assert(!strcmp(label, "Warning from 800 m before the camera"));
     }
+    /* The HUD value page (inside Sport Bar: the value is shown only with the bar, owner 2026-12-24) and the Units page. */
+    {
+        static const char *const names[VALUE_KINDS] = { "nothing", "Boost", "AFR", "Intake air", "Coolant", "Oil", "Trans temperature" };
+        hud_settings b;
+        char label[64], want[64];
+        hud_app_defaults(&b);
+        assert(b.hud_value == VALUE_OFF && b.units == 0);
+        for (i = 0; i < VALUE_KINDS; i++) {
+            hud_app_set_value(&b, i);
+            hud_app_value_label(&b, 0, label, sizeof label);
+            snprintf(want, sizeof want, "Showing: %s", names[i]);
+            assert(b.hud_value == i && !strcmp(label, want) && strlen(label) <= 40);
+        }
+        hud_app_value_label(&b, 1, label, sizeof label);
+        assert(!strcmp(label, "Not on this car: Trans temperature"));
+        hud_app_set_value(&b, VALUE_KINDS); hud_app_set_value(&b, -1);
+        assert(b.hud_value == VALUE_TRANS);
+        hud_app_toggle(&b, HUD_APP_SPORT_BAR);
+        hud_app_set_value(&b, VALUE_BOOST);                    /* greyed out with its parent */
+        assert(b.hud_value == VALUE_TRANS && hud_app_wants_worker(&b));
+        hud_app_status(&b, 1, NULL, 0, st, sizeof st);
+        assert(!strcmp(st, "Running: camera warning only"));
+        hud_app_toggle(&b, HUD_APP_CAMERAS);
+        assert(!hud_app_wants_worker(&b));                     /* the value alone starts nothing */
+        hud_app_toggle(&b, HUD_APP_SPORT_BAR);
+        hud_app_status(&b, 1, NULL, 0, st, sizeof st);
+        assert(!strcmp(st, "Running: bar and value"));
+        hud_app_toggle(&b, HUD_APP_CAMERAS);
+        hud_app_status(&b, 1, NULL, 0, st, sizeof st);
+        assert(!strcmp(st, "Running: bar, value, camera warning"));
+        hud_app_toggle(&b, HUD_APP_ALWAYS);
+        hud_app_status(&b, 1, NULL, 0, st, sizeof st);
+        assert(!strcmp(st, "Sport and Sport+: bar, value, camera"));
+        hud_app_toggle(&b, HUD_APP_CAMERAS);
+        hud_app_status(&b, 1, NULL, 0, st, sizeof st);
+        assert(!strcmp(st, "Sport and Sport+: bar, value"));
+        hud_app_units_label(&b, label, sizeof label);
+        assert(!strcmp(label, "Units: Metric (bar, C, m)"));
+        hud_app_set_units(&b, 1); hud_app_set_units(&b, 2); hud_app_set_units(&b, -1);
+        hud_app_units_label(&b, label, sizeof label);
+        assert(b.units == 1 && !strcmp(label, "Units: Imperial (psi, F, ft)"));
+        for (i = 0; i < 3; i++) {
+            static const char *const ft[3] = { "1,000", "1,600", "2,600" };
+            hud_app_set_cam_dist(&b, i);
+            hud_app_cam_dist_label(&b, label, sizeof label);
+            snprintf(want, sizeof want, "Warning from %s ft before the camera", ft[i]);
+            assert(!strcmp(label, want) && strlen(label) <= 40);
+        }
+    }
     /* The App information page: the release from the build, the camera list's country, size and date from cameras.txt */
     {
         char label[128], line[256];
@@ -2027,9 +2076,9 @@ static void test_band_value(void) {
         for (n = 0; n < 3; n++) area_go(&d, &z, &nothing, now += 200);           /* the engine stops */
         assert(area_shows(&z, &nothing, none) && !g_surf[24].shown && !g_surf[25].shown);
     }
-    for (n = 0; n < 6; n++) area_go(&d, &z, &o, now += 200);   /* it belongs to the bar: both go in one batch, the band first */
+    for (n = 0; n < 6; n++) area_go(&d, &z, &o, now += 200);   /* it belongs to the bar: both go in one batch, and it is never there without the bar */
     hud_batch_init(&b); assert(!hud_band_clear(&b, &d)); term_take(&b, 0);
-    assert(d.area == 0 && !g_surf[23].shown && !g_surf[24].shown && !g_surf[25].shown && b.call[1].fkt == 0x204 && hud_call_bytes(&b.call[1])[1] == 23);
+    assert(d.area == 0 && !g_surf[23].shown && !g_surf[24].shown && !g_surf[25].shown && b.call[0].fkt == 0x204 && hud_call_bytes(&b.call[0])[1] == 23);
     /* a slow load: the number stands still, but not for long */
     memset(none, 0, sizeof none);
     memset(g_surf, 0, sizeof g_surf); hud_band_init(&d);

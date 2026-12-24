@@ -70,6 +70,8 @@ def main():
             'kCamOrangeComponent': ('c', 'checkbox'), 'kCamDistComponent': ('c', 'button'),
             'kBlinkModel': ('m', 'raDataModel'), 'kBlinkAction': ('a', 'raAction'),
             'kCamDistModel': ('m', 'raDataModel'), 'kCamDistAction': ('a', 'raAction'),
+            'kValueModel': ('m', 'raDataModel'), 'kValueAction': ('a', 'raAction'), 'kValueComponent': ('c', 'button'),
+            'kUnitsModel': ('m', 'raDataModel'), 'kUnitsAction': ('a', 'raAction'),
             'kVersionModel': ('m', 'raDataModel'), 'kCamerasInfoModel': ('m', 'raDataModel')}
     # Navigation's ids (feature/nav branch) stay retired: the car's menu cache may still hold them.
     for i in (23, 53, 153):
@@ -107,6 +109,23 @@ def main():
             problems.append('Shift point: no button sends action %d' % a)
         if 'blink<%d>' % i not in cpp:
             problems.append('extended_hud.cpp: no handler blink<%d>' % i)
+    # The HUD value and Units pages: one raAction and one button per choice, in menu order (VALUE_* of drive_frame.h; 0 metric, 1 imperial).
+    for page, name, handler, count in (('HUD value', 'kValueAction', 'value', 7), ('Units', 'kUnitsAction', 'units', 2)):
+        for i in range(count):
+            a = const.get(name, -100) + i
+            if a not in actions or actions[a].tag != 'raAction':
+                problems.append('%s: action %d is not an raAction' % (page, a))
+            elif not any(c.tag == 'button' and c.get('action') == str(a) for c in comps.values()):
+                problems.append('%s: no button sends action %d' % (page, a))
+            if '%s<%d>' % (handler, i) not in cpp:
+                problems.append('extended_hud.cpp: no handler %s<%d>' % (handler, i))
+    # Every page can be reached, and goes back to the page its button is on.
+    states = {int(s.get('id')): s for s in app.find('hmiStates')}
+    for i, s in states.items():
+        for c in s.find('components'):
+            el = actions.get(int(c.get('action', -1)))
+            if el is not None and el.tag == 'hmiAction' and int(states[int(el.get('target'))].get('parentId', -1)) != i:
+                problems.append('state %s: its button is on state %d, its parentId is not' % (el.get('target'), i))
     if 'pluginAppInfo' not in cpp or '"ExtendedHUD"' not in cpp:
         problems.append('extended_hud.cpp: pluginAppInfo must name "ExtendedHUD"')
 

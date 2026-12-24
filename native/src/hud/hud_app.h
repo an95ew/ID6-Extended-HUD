@@ -40,9 +40,17 @@ enum { HUD_APP_CAM_DIST_CHOICES = 3 };
 extern const int hud_app_cam_dist_m[HUD_APP_CAM_DIST_CHOICES];
 /* Takes choice i (0..2) of the Warning distance page; anything else leaves the setting. */
 void hud_app_set_cam_dist(hud_settings *s, int i);
-/* The Warning distance page's label, e.g. "Warning from 500 m before the camera". */
+/* The Warning distance page's label, e.g. "Warning from 500 m before the camera", in feet with imperial units. */
 void hud_app_cam_dist_label(const hud_settings *s, char *out, size_t cap);
-/* The worker runs (and polls the engine) only while something is ticked. */
+/* The HUD value page (inside Sport Bar), one choice per VALUE_* of drive_frame.h. Greyed out, and no change here, while Sport Bar is off: the value
+   is shown only with the bar (owner, 2026-12-24). */
+void hud_app_set_value(hud_settings *s, int kind);
+/* "Showing: Boost"; not_available: the worker says this car does not give it. */
+void hud_app_value_label(const hud_settings *s, int not_available, char *out, size_t cap);
+/* The Units page: 0 metric, 1 imperial, for the value and the warning distance's label. */
+void hud_app_set_units(hud_settings *s, int units);
+void hud_app_units_label(const hud_settings *s, char *out, size_t cap);
+/* The worker runs only while something is ticked; the value alone is nothing. */
 int hud_app_wants_worker(const hud_settings *s);
 /* Another HUD sender installed next to ours (two senders freeze the HUD: home repo #22/#27): its folder name, or NULL. */
 const char *hud_app_conflict(const char *plugins_dir);

@@ -34,6 +34,10 @@ const unsigned kAlwaysComponent = 152u, kCamOrangeComponent = 156u, kCamDistComp
 const unsigned kBlinkModel = 54u, kBlinkAction = 31u;
 // the Warning distance page (state 102): label 170 shows model 57, buttons 171-173 send actions 41-43 = 300, 500, 800 m
 const unsigned kCamDistModel = 57u, kCamDistAction = 41u;
+// the HUD value page (state 190, in Sport Bar; its button 194 greys out with the bar): label 196 shows model 192, buttons 221-227 send 201-207 = VALUE_*
+const unsigned kValueModel = 192u, kValueAction = 201u, kValueComponent = 194u;
+// the Units page (state 191): label 197 shows model 193, buttons 231-232 send 211-212 = metric, imperial
+const unsigned kUnitsModel = 193u, kUnitsAction = 211u;
 // the App information page (state 103): labels 180/181 show the version (58) and the camera list's size and date (59)
 const unsigned kVersionModel = 58u, kCamerasInfoModel = 59u;
 const char kLog[] = "/tmp/hud-sportbar.log";
@@ -72,6 +76,7 @@ class ExtendedHUD : public bmw::PluginApp {
     bool cdsArmed_, cdsOn_, cdsGuard_;
     uint64_t cdsStartAt_, cdsGuardUntil_;
     unsigned cdsLines_;
+    int valueMissing_;                  // the worker says this car does not give the chosen value
     char status_[128];
     char gateway_[16];
 
@@ -142,6 +147,8 @@ class ExtendedHUD : public bmw::PluginApp {
         setProperty(kAlwaysComponent, 1u, bmw::Parcel(set_.sport_bar != 0));
         setProperty(kAlwaysComponent, 2u, bmw::Parcel(set_.sport_bar != 0));
         // the camera's colour and distance, the same way under Show camera warning
+        setProperty(kValueComponent, 1u, bmw::Parcel(set_.sport_bar != 0));
+        setProperty(kValueComponent, 2u, bmw::Parcel(set_.sport_bar != 0));
         setProperty(kCamOrangeComponent, 1u, bmw::Parcel(set_.cameras != 0));
         setProperty(kCamOrangeComponent, 2u, bmw::Parcel(set_.cameras != 0));
         setProperty(kCamDistComponent, 1u, bmw::Parcel(set_.cameras != 0));
@@ -155,6 +162,10 @@ class ExtendedHUD : public bmw::PluginApp {
         updateModel(kBlinkModel, bmw::BasicString<char>(label));
         hud_app_cam_dist_label(&set_, label, sizeof label);
         updateModel(kCamDistModel, bmw::BasicString<char>(label));
+        hud_app_value_label(&set_, valueMissing_, label, sizeof label);
+        updateModel(kValueModel, bmw::BasicString<char>(label));
+        hud_app_units_label(&set_, label, sizeof label);
+        updateModel(kUnitsModel, bmw::BasicString<char>(label));
         hud_app_version_label(label, sizeof label);
         updateModel(kVersionModel, bmw::BasicString<char>(label));
         // read at every refresh: an updated cameras.txt (skill update-speedcam-db) shows without a release
@@ -195,13 +206,24 @@ class ExtendedHUD : public bmw::PluginApp {
         apply();
         return true;
     }
+    template <int Choice> bool value(const bmw::Parcel&) {
+        hud_app_set_value(&set_, Choice);
+        valueMissing_ = 0;   // not known yet for this one: the worker says it within 2 s
+        apply();
+        return true;
+    }
+    template <int Choice> bool units(const bmw::Parcel&) {
+        hud_app_set_units(&set_, Choice);
+        apply();
+        return true;
+    }
 
 public:
     ExtendedHUD(bmw::IDispatcher& d, bmw::BasicString<char> name, unsigned maj, unsigned mn,
                 bmw::RHMIInterfaceVersion rhmi, const bmw::Bundle& cfg, const bmw::Bundle& res)
         : bmw::PluginApp(d, name, maj, mn, rhmi, cfg, res), worker_(-1), stopping_(false), generation_(0),
           restarts_(0), retry_at_(0), conflict_(0), ncds_(0), cdsSock_(-1), geoSentAt_(0), geoAt_(0), cdsArmed_(false), cdsOn_(false),
-          cdsGuard_(false), cdsStartAt_(0), cdsGuardUntil_(0), cdsLines_(0) {
+          cdsGuard_(false), cdsStartAt_(0), cdsGuardUntil_(0), cdsLines_(0), valueMissing_(0) {
         hud_app_defaults(&set_);
         status_[0] = 0;
         gateway_[0] = 0;
@@ -252,6 +274,24 @@ public:
         addHandler(kCamDistAction + 1u, action);
         action.m_exec = &Action::execImpl<ExtendedHUD, &ExtendedHUD::camDist<2> >;
         addHandler(kCamDistAction + 2u, action);
+        action.m_exec = &Action::execImpl<ExtendedHUD, &ExtendedHUD::value<0> >;
+        addHandler(kValueAction + 0u, action);
+        action.m_exec = &Action::execImpl<ExtendedHUD, &ExtendedHUD::value<1> >;
+        addHandler(kValueAction + 1u, action);
+        action.m_exec = &Action::execImpl<ExtendedHUD, &ExtendedHUD::value<2> >;
+        addHandler(kValueAction + 2u, action);
+        action.m_exec = &Action::execImpl<ExtendedHUD, &ExtendedHUD::value<3> >;
+        addHandler(kValueAction + 3u, action);
+        action.m_exec = &Action::execImpl<ExtendedHUD, &ExtendedHUD::value<4> >;
+        addHandler(kValueAction + 4u, action);
+        action.m_exec = &Action::execImpl<ExtendedHUD, &ExtendedHUD::value<5> >;
+        addHandler(kValueAction + 5u, action);
+        action.m_exec = &Action::execImpl<ExtendedHUD, &ExtendedHUD::value<6> >;
+        addHandler(kValueAction + 6u, action);
+        action.m_exec = &Action::execImpl<ExtendedHUD, &ExtendedHUD::units<0> >;
+        addHandler(kUnitsAction + 0u, action);
+        action.m_exec = &Action::execImpl<ExtendedHUD, &ExtendedHUD::units<1> >;
+        addHandler(kUnitsAction + 1u, action);
         close(open(kLog, O_WRONLY | O_CREAT | O_TRUNC, 0644));   // a fresh log per HMI start
         const DiagnosticGateway gateway(HUD_APP_DIR "/gateway-ip.txt");
         strcpy(gateway_, gateway.host());
@@ -276,6 +316,7 @@ public:
         startWorker();
         showStatus();
         cdsPoll();
+        valuePoll();
         postPoll();
         return true;
     }
@@ -314,6 +355,25 @@ private:
             cdsGuard_ = false;
             cdsLogLine("guard removed: the CDS calls came through");
         }
+    }
+    // The worker answers the CDS frames' address with the state of the chosen value. Never blocks.
+    void valuePoll() {
+        struct value_frame f;
+        struct sockaddr_in from;
+        socklen_t len = sizeof from;
+        int missing = valueMissing_;
+        for (int i = 0; i < 16 && cdsSock_ >= 0; ++i, len = sizeof from) {
+            ssize_t n = recvfrom(cdsSock_, &f, sizeof f, 0, reinterpret_cast<struct sockaddr*>(&from), &len);
+            if (n < 0) break;
+            if (n == static_cast<ssize_t>(sizeof f) && f.magic == VALUE_MAGIC && f.kind == set_.hud_value &&
+                from.sin_addr.s_addr == htonl(INADDR_LOOPBACK) && from.sin_port == htons(HUD_APP_UDP_PORT))
+                missing = f.state == VALUE_NOT_AVAILABLE;
+        }
+        if (missing == valueMissing_) return;
+        valueMissing_ = missing;
+        char label[64];
+        hud_app_value_label(&set_, valueMissing_, label, sizeof label);
+        updateModel(kValueModel, bmw::BasicString<char>(label));
     }
     void cdsStart() {
         int g = open(kCdsGuard, O_WRONLY | O_CREAT | O_TRUNC, 0644);
