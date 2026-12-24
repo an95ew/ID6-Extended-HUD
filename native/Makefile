@@ -36,7 +36,10 @@ build/test-hud: tests/test_hud.c $(HUD) $(HUD_HEADERS) | build
 build/hud-worker: src/hud/hud_worker.c src/hud/hud_most.c $(HUD) $(MOST) tests/fake_most_env.c $(FAKE_DSI) $(HUD_HEADERS) src/hud/hud_most.h $(MOST_HEADERS) | build
 	$(HOST_LINK) -Isrc/hud $(filter %.c,$^) -lm -o $@
 
-test-hud: build/test-hud build/hud-worker
+build/hud-worker-up: src/hud/hud_worker.c tests/fake_hud.c $(HUD) $(HUD_HEADERS) src/hud/hud_most.h src/drive_frame.h | build
+	$(CC) $(CFLAGS) -Isrc -Isrc/hud src/hud/hud_worker.c tests/fake_hud.c $(HUD) -lm -o $@
+
+test-hud: build/test-hud build/hud-worker build/hud-worker-up
 	./build/test-hud
 	$(PYTHON) -B tests/test_hud_worker.py
 

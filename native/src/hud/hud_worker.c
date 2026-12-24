@@ -68,13 +68,14 @@ static struct {
     const char *trace, *settings, *collector, *host, *cameras;
     int cam;   /* --scene cam */
     int band;  /* --scene band: the colour M band on the picture surfaces (what the app starts) */
+    int value_demo;   /* --value-demo KIND: --draw-parked --scene band with this value (VALUE_*) sweeping with the revs */
     int cam_demo;   /* --cam-demo: --draw-parked --scene band with the scripted camera pass, first without the band, then with it */
     int smooth;   /* --smooth 1..3: the M band's level */
     int part_bytes;   /* --part-bytes N: a band picture goes out in calls of at most N bytes (0: as large as they get) */
     int red;   /* --red N: the red fill index for a test; 0 = the settings' red= */
     int rtt, seconds, udp_port, first, last, log, most_inst, container;
     int swatch_n, swatch_pages, swatch_line, trace_set, shift_hold, pen_reset, nhide;
-    int in_flight, merge, gear_every, pipeline;   /* 0: the defaults (HUD_IN_FLIGHT, the layout's merging, the collector's) */
+    int in_flight, merge, pipeline;   /* 0: the defaults (HUD_IN_FLIGHT, the layout's merging) */
     int live_seconds;   /* --draw-live with --seconds: stop after it (car tests); without, run until TERM (the app) */
     int any_gear;   /* --any-gear: --draw-live shows the bar in P/N/R too (car tests only; the app never passes it) */
     uint16_t hide[8];
@@ -125,7 +126,7 @@ static int usage(void)
           " [--collector PATH --host IP] [--show switch|set|both] [--container N] [--log]"
           " [--swatch-n N --swatch-pages P --swatch-line] [--layout split] [--flash-ms N] [--shift-hold MS]"
           " [--shift-colour N] [--backs fill|none|outline] [--pen-reset] [--hide H,H,...]"
-          " [--in-flight N] [--pipeline] [--merge PTS] [--gear-every N] [--red N] [--any-gear] [--bitmap-hdr HHHHHHHH]\n", stderr);
+          " [--in-flight N] [--pipeline] [--merge PTS] [--value-demo 1..6] [--red N] [--any-gear] [--bitmap-hdr HHHHHHHH]\n", stderr);
     return 2;
 }
 
@@ -208,7 +209,7 @@ static int parse_args(int argc, char **argv)
         else if (!strcmp(a, "--in-flight") && !parse_list(n, v, 1) && v[0] >= 1 && v[0] <= HUD_MAX_IN_FLIGHT) { o.in_flight = v[0]; i++; }
         else if (!strcmp(a, "--merge") && !parse_list(n, v, 1) && v[0] <= HUD_MAX_POINTS) { o.merge = v[0] ? v[0] : -1; i++; }
         else if (!strcmp(a, "--pipeline")) o.pipeline = 1;
-        else if (!strcmp(a, "--gear-every") && !parse_list(n, v, 1) && v[0] >= 1 && v[0] <= 20) { o.gear_every = v[0]; i++; }
+        else if (!strcmp(a, "--value-demo") && !parse_list(n, v, 1) && v[0] >= 1 && v[0] < VALUE_KINDS) { o.value_demo = v[0]; i++; }
         else if (!strcmp(a, "--seconds") && !parse_list(n, v, 1) && v[0] >= 1 && v[0] <= 3600) { o.seconds = v[0]; o.live_seconds = 1; i++; }
         else if (!strcmp(a, "--udp-port") && !parse_list(n, v, 1) && v[0] >= 1) { o.udp_port = v[0]; i++; }
         else if (!strcmp(a, "--settings")) { o.settings = n; i++; }
@@ -653,25 +654,89 @@ static int open_udp(int port)
    collector never started). diagnostic_worker.h does the same with QNX spawn(). */
 static pid_t spawn_collector(void)
 {
-    char port[8], every[8];
-    char *argv[11];
+    char port[8];
+    char *argv[7];
     pid_t pid = -1;
     snprintf(port, sizeof port, "%d", o.udp_port);
-    snprintf(every, sizeof every, "%d", o.gear_every ? o.gear_every : 2);
     argv[0] = (char *)o.collector;
     argv[1] = "--host";
     argv[2] = (char *)o.host;
     argv[3] = "--udp-port";
     argv[4] = port;
-    /* the real gear from the gearbox; speed is not drawn, so its request goes to the gear instead (2026-11-18) */
-    argv[5] = "--gear";
-    argv[6] = "--gear-every";
-    argv[7] = every;
-    argv[8] = "--no-speed";
-    argv[9] = NULL;
+    argv[5] = "--on-demand";
+    argv[6] = NULL;
     if (posix_spawn(&pid, o.collector, NULL, NULL, argv, environ) != 0) pid = -1;
     if (pid < 0) fprintf(stderr, "[hud] collector %s: %s\n", o.collector, strerror(errno));
     return pid;
+}
+
+/* The live value's reader: kept alive, and told twice a second what to read, so it is silent when nothing is needed. */
+typedef struct {
+    pid_t pid;
+    int fails, starts;               /* deaths in a row; starts in all */
+    uint32_t born, again, told_ms;   /* when it started; when to start it again; the last want */
+    struct sockaddr_in at, cds;      /* where its frames, and the plugin's, come from; port 0: not known */
+    struct want_frame want;
+    uint32_t cds_rpm_ms;             /* the last revs from the car's own data, 0 never */
+    int said;                        /* what the plugin was told last: kind * 2 + missing */
+    uint32_t said_ms;
+} value_reader;
+
+static void reader_keep(value_reader *r, uint32_t t)
+{
+    static const uint32_t wait_s[4] = { 2, 5, 15, 60 };
+    if (!o.collector) return;
+    if (r->pid > 0 && waitpid(r->pid, NULL, WNOHANG) == r->pid) {
+        if (t - r->born >= 60000) r->fails = 0;
+        r->pid = -1;
+        r->at.sin_port = 0;
+        r->again = t + wait_s[r->fails < 3 ? r->fails : 3] * 1000;
+        r->fails++;
+        fprintf(stderr, "[hud] collector ended, again in %u s\n", (unsigned)(r->again - t) / 1000);
+    } else if (r->pid <= 0 && (!r->starts || (int32_t)(t - r->again) >= 0)) {
+        r->pid = spawn_collector();
+        r->born = t;
+        r->starts++;
+        if (r->pid < 0) { r->again = t + wait_s[r->fails < 3 ? r->fails : 3] * 1000; r->fails++; }
+    }
+}
+
+/* kind: the value to read now, VALUE_OFF for none; menu: the one chosen, whose state the menu shows. */
+static void reader_tell(value_reader *r, int fd, int kind, int menu, int missing, uint32_t t)
+{
+    struct want_frame w = { WANT_MAGIC, 0, 0, 0 };
+    int say = menu * 2 + missing;
+    w.revs = !r->cds_rpm_ms || t - r->cds_rpm_ms > 1500;
+    w.kind = kind;
+    if (fd < 0) return;
+    if (r->at.sin_port && (t - r->told_ms >= 500 || w.revs != r->want.revs || w.kind != r->want.kind)) {
+        sendto(fd, &w, sizeof w, 0, (struct sockaddr *)&r->at, sizeof r->at);
+        r->want = w;
+        r->told_ms = t;
+    }
+    if (menu && r->cds.sin_port && (say != r->said || t - r->said_ms >= 2000)) {
+        struct value_frame f = { VALUE_MAGIC, 0, 0, 0, 0 };
+        f.kind = menu;
+        f.state = missing ? VALUE_NOT_AVAILABLE : VALUE_OK;
+        f.sampled_ms = t;
+        sendto(fd, &f, sizeof f, 0, (struct sockaddr *)&r->cds, sizeof r->cds);
+        r->said = say;
+        r->said_ms = t;
+    }
+}
+
+/* --value-demo: a sweep of the value with the revs, four readings a second as in the car. */
+static void value_demo(hud_value *v, int kind, double rpm, uint32_t t)
+{
+    static const int from[VALUE_KINDS] = { 0, -60000, 14700, 20000, 60000, 60000, 50000 }, to[VALUE_KINDS] = { 0, 150000, 11800, 45000, 104000, 118000, 96000 };
+    static uint32_t next;
+    struct value_frame f = { VALUE_MAGIC, 0, 0, VALUE_OK, 0 };
+    if ((int32_t)(t - next) < 0) return;
+    next = t + 260;
+    f.kind = kind;
+    f.milli = from[kind] + (int)((to[kind] - from[kind]) * (rpm > 7000 ? 1 : rpm / 7000));
+    f.sampled_ms = t;
+    hud_value_feed(v, &f);
 }
 
 static void read_settings(hud_settings *st)
@@ -703,7 +768,11 @@ static int run_car(void)
     hud_strip_key last_key;
     int shown = 0, have_key = 0, drawn = 0, fd = -1;
     blink_state blink = { 0, 0, 0 };
-    pid_t child = -1;
+    value_reader reader;
+    hud_value value;
+    hud_value_text text;
+    uint32_t value_look = 0;
+    int value_new = 0, value_on = 0;
     uint32_t start, next_stats, next_settings = 0;
     /* each value with the time it arrived (0 = never) and its source, as the collector and the plugin's CDS feed them */
     hud_live live;
@@ -724,6 +793,10 @@ static int run_car(void)
     clock_t cpu0;
     int ncam = 0, cam_key = -1, cam_logged = -1, ink_red = -1, ink_orange = -1;
     uint32_t geo_at = 0, next_cam = 0, next_heading_log = 0;
+    memset(&reader, 0, sizeof reader);
+    memset(&text, 0, sizeof text);
+    reader.pid = -1;
+    hud_value_init(&value);
     hud_band_zones_default(&zones);
     if (o.band) {   /* before the link is up: nothing answers us while we draw */
         uint32_t t0 = now_ms();
@@ -854,7 +927,6 @@ static int run_car(void)
     }
     if (o.mode == M_LIVE) {
         ncam = load_cameras(cams, HUD_CAM_MAX);
-        if (o.collector) child = spawn_collector();
         fd = open_udp(o.udp_port);
         if (fd < 0) fprintf(stderr, "[hud] UDP port %d: %s\n", o.udp_port, strerror(errno));
         if (o.any_gear) fputs("[hud] --any-gear: test only, the bar also shows in P, N and R\n", stderr);
@@ -903,9 +975,17 @@ static int run_car(void)
             } else {
                 struct drive_frame f;
                 hud_state st;
-                union { struct drive_frame d; struct geo_frame g; unsigned char raw[64]; } in;
+                union { struct drive_frame d; struct geo_frame g; struct value_frame v; unsigned char raw[64]; } in;
                 ssize_t got;
-                while (fd >= 0 && (got = recv(fd, &in, sizeof in, 0)) > 0) {
+                struct sockaddr_in from;
+                socklen_t fromlen;
+                while (fromlen = sizeof from, fd >= 0 && (got = recvfrom(fd, &in, sizeof in, 0, (struct sockaddr *)&from, &fromlen)) > 0) {
+                    if (got == (ssize_t)sizeof in.v && in.v.magic == VALUE_MAGIC) {
+                        hud_value_feed(&value, &in.v);
+                        value_new = 1;
+                        reader.at = from;
+                        continue;
+                    }
                     if (got == (ssize_t)sizeof in.g && in.g.magic == GEO_MAGIC) {   /* the car's position (plugin, CDS) */
                         geo = in.g;
                         geo_at = t ? t : 1;
@@ -913,6 +993,10 @@ static int run_car(void)
                     }
                     if (got != (ssize_t)sizeof in.d) continue;
                     f = in.d;
+                    if (f.source == DRIVE_SRC_CDS) {
+                        reader.cds = from;
+                        if (f.rpm >= 0) reader.cds_rpm_ms = t ? t : 1;
+                    } else reader.at = from;
                     if (f.rpm >= 0) last_sample = (uint32_t)f.sampled_ms;   /* the collector's CLOCK_MONOTONIC, same node */
                     if (hud_live_feed(&live, &f, t))
                         fprintf(stderr, "[hud] driving mode raw %d from %s: %s\n", f.mode_raw,
@@ -981,6 +1065,21 @@ static int run_car(void)
                     cam_mode = scene == HUD_SCENE_RPM ? 1 : 2;
                 }
             }
+            if (o.band) {   /* the live value belongs to the bar: read and shown only while the bar is on the HUD (owner, 2026-12-24) */
+                int kind = o.mode == M_PARKED ? o.value_demo : set.hud_value, on = scene == HUD_SCENE_RPM;
+                if (kind != value.kind || set.units != value.units) { hud_value_want(&value, kind, set.units); value_new = 1; }
+                if (o.value_demo && o.mode == M_PARKED) { value_demo(&value, kind, rpm, t); value_new = 1; }
+                if (value_new || on != value_on || (int32_t)(t - value_look) >= 0) {
+                    hud_value_look(&value, on, t, &text);
+                    value_new = 0;
+                    value_on = on;
+                    value_look = t + 50;
+                }
+                if (o.mode == M_LIVE) {
+                    reader_keep(&reader, t);
+                    reader_tell(&reader, fd, on ? kind : VALUE_OFF, kind, hud_value_missing(&value), t);
+                }
+            }
             hud_anim_step(&a, rpm, t);
             pump(&s);
             lag_step(&lag, &s);
@@ -1006,24 +1105,28 @@ static int run_car(void)
                     side.dist_m = cam_dist;
                     side.show_m = set.cam_dist;
                     side.orange = set.cam_orange;
-                    if (hud_band_area(&b, &band, &zones, &side, t) > 0) {
-                        hud_sender_submit(&s, &b, now_ms());
-                        lag_sent(&lag, 0);
-                    } else if (scene == HUD_SCENE_RPM) {
-                        hud_band_values v;
-                        v.rpm = (int)rpm;   /* the car's own value: the easing of hud_anim_step showed it ~80 ms later */
-                        v.gear = a.gear;
-                        zones.shift = set.blink_rpm;
-                        band.hold = hud_sender_waiting_ms(&s, now_ms()) > HUD_BAND_HOLD_MS;
-                        if (hud_band_frame(&b, &band, &zones, &v, t) > 0) {
-                            hud_sender_submit(&s, &b, now_ms());   /* drawing takes time: t is already old */
-                            drawn = 1;
-                            lag_sent(&lag, o.mode == M_LIVE ? last_sample : 0);
-                        }
-                    } else if (drawn) {
+                    if (scene == HUD_SCENE_RPM && band.have) side.value = text;
+                    band.hold = hud_sender_waiting_ms(&s, now_ms()) > HUD_BAND_HOLD_MS;
+                    if (scene != HUD_SCENE_RPM && drawn) {   /* the bar and its value go together */
                         hud_band_clear(&b, &band);
                         hud_sender_submit(&s, &b, t);
                         drawn = 0;
+                    } else {   /* what goes first: a swap in the area, a new gear or light, the value's digits, the revs */
+                        hud_band_values v;
+                        int moves = hud_band_area_moves(&band, &side), revs = scene == HUD_SCENE_RPM, step, sent = 0, area = 0;
+                        v.rpm = (int)rpm;   /* the car's own value: the easing of hud_anim_step showed it ~80 ms later */
+                        v.gear = a.gear;
+                        zones.shift = set.blink_rpm;
+                        for (step = 0; step < 4 && sent <= 0; step++) {
+                            if (step & 1 ? !revs || (step == 1 && !hud_band_event(&band, &zones, &v)) : moves != !step) continue;
+                            area = !(step & 1);
+                            sent = area ? hud_band_area(&b, &band, &zones, &side, t) : hud_band_frame(&b, &band, &zones, &v, t);
+                        }
+                        if (sent > 0) {
+                            hud_sender_submit(&s, &b, now_ms());   /* drawing takes time: t is already old */
+                            if (!area) drawn = 1;
+                            lag_sent(&lag, !area && o.mode == M_LIVE ? last_sample : 0);
+                        }
                     }
                 } else if (cam_mode == 2) {   /* the whole picture: redrawn every 10 m (the bar), not every loop */
                     int key = cam_limit * 1000 + (cam_dist > 0 ? cam_dist / 10 : -1) + 1;
@@ -1063,10 +1166,11 @@ static int run_car(void)
             }
             if ((int32_t)(t - next_stats) >= 0) {
                 fprintf(stderr, "[hud] rpm %.0f gear %d: batches %u done %u replaced %u failed %u, calls %u answers %u "
-                        "errors %u timeouts %u strays %u, batch %u ms (max %u), lag %u ms (max %u), gear raw %d mode %s\n",
+                        "errors %u timeouts %u strays %u, batch %u ms (max %u), lag %u ms (max %u), gear raw %d mode %s, value %s%s %u ms old, collector starts %d\n",
                         a.rpm, a.gear, s.st.batches, s.st.done, s.st.replaced, s.st.failed, s.st.calls, s.st.answers,
                         s.st.errors, s.st.timeouts, s.st.strays, s.st.last_batch_ms, s.st.max_batch_ms, lag.last, lag.max,
-                        live.gear_raw, mode_name(hud_live_mode(&live, t)));
+                        live.gear_raw, mode_name(hud_live_mode(&live, t)), text.digits[0] ? text.digits : "none",
+                        text.unit[0] == '*' ? text.unit + 1 : text.unit, value.have ? t - value.at : 0, reader.starts);
                 next_stats = t + 2000;
             }
             if (hud_most_alive() != 0) { fprintf(stderr, "[hud] MOST link lost\n"); break; }
@@ -1081,7 +1185,7 @@ static int run_car(void)
         hud_sender_submit(&s, &b, now_ms());
         wait_idle(&s, 2000);
     }
-    if (child > 0) { kill(child, SIGTERM); waitpid(child, NULL, 0); }
+    if (reader.pid > 0) { kill(reader.pid, SIGTERM); waitpid(reader.pid, NULL, 0); }
     if (fd >= 0) close(fd);
     if (o.mode == M_PARKED || o.mode == M_LIVE) {   /* our share of the head unit, which other apps need too */
         double ran = (now_ms() - g_t0) / 1000.0, cpu = (double)(clock() - cpu0) / CLOCKS_PER_SEC;

@@ -172,27 +172,28 @@ class CollectorTest(unittest.TestCase):
     def test_on_demand_boost(self):
         got, frames = self.on_demand(self.ENGINE, lambda t: (0, 1), 1.5)
         asked = [r for _, r in got]
-        self.assertEqual(asked[0], "010c")
-        i = asked.index("22f150")
-        self.assertEqual(asked[i:i + 4], ["22f150", "224201", "224205", "224205"])
-        self.assertNotIn("010c", asked[i:])
+        self.assertEqual(asked[:4], ["22f150", "224201", "224205", "224205"])   # nothing before it is told
+        self.assertNotIn("010c", asked)
         values = [struct.unpack("=IiiiQ", d) for _, d in frames if len(d) == 24]
         self.assertGreater(len(values), 5)
         self.assertEqual(values[0][:4], (0x56414C31, 1, 149000, 0))
-        self.assertEqual(struct.unpack("=Qiiiiii", frames[0][1])[1], 6250)
+        self.assertEqual(struct.unpack("=Qiiiiii", frames[0][1])[1:4], (-1, -1, -1))   # the first frame only says where it is
 
     def test_on_demand_obeys_only_the_worker(self):
         got, _ = self.on_demand(self.ENGINE, lambda t: (0, 1), 1, stranger=True)
-        self.assertEqual({r for _, r in got}, {"010c"})
+        self.assertEqual(got, [])
 
     def test_on_demand_silence(self):
         got, _ = self.on_demand(self.ENGINE, lambda t: (0, 0), 3)
-        self.assertEqual([r for t, r in got if t > 1], [])
+        self.assertEqual(got, [])
 
     def test_on_demand_falls_back_to_revs(self):
         got, _ = self.on_demand(self.ENGINE, lambda t: (0, 0) if t < 1 else None, 5)
-        self.assertEqual([r for t, r in got if 1 < t < 3], [])
+        self.assertEqual([r for t, r in got if t < 3], [])
         self.assertEqual({r for t, r in got if t > 4.6}, {"010c"})
+        got, frames = self.on_demand(self.ENGINE, lambda t: (1, 0), 1)
+        self.assertEqual({r for _, r in got}, {"010c"})
+        self.assertIn(6250, [struct.unpack("=Qiiiiii", d)[1] for _, d in frames])
 
     def test_waits_for_busy_gateway(self):
         with socket.socket() as gateway, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as lock:

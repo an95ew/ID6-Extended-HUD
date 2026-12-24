@@ -1,9 +1,12 @@
 """Host checks for build/hud-worker: the dump stream and the car modes without a DSI library."""
 import json
 import os
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORKER = os.path.join(HERE, "..", "build", "hud-worker")
@@ -51,6 +54,66 @@ def check_blink_rate():
     flips = [b["t"] for a, b in zip(fs, fs[1:]) if a["rpm"] >= 6400 and b["rpm"] >= 6400 and bool(a["gear"]) != bool(b["gear"])]
     assert len(flips) >= 2, flips
     assert all(y - x >= 160 for x, y in zip(flips, flips[1:])), flips
+
+
+def check_value():
+    # The live value's reader: told what to read, only with the bar on the HUD and the engine running, and started again when it dies.
+    r = run("--draw-parked", "--scene", "band", "--value-demo", "1", "--seconds", "1")
+    assert r.returncode == 1 and "MOST open failed" in r.stderr, r.stderr
+    assert run("--draw-parked", "--scene", "band", "--value-demo", "7").returncode == 2
+    with tempfile.TemporaryDirectory() as tmp:
+        log, settings, reader = (os.path.join(tmp, n) for n in ("log", "settings.txt", "reader"))
+        with open(settings, "w") as f:
+            f.write("sport_bar=1\nalways=1\nhud_value=1\n")
+        with open(reader, "w") as f:
+            f.write(f"""#!{sys.executable}
+import socket, struct, sys, time
+log = open({log!r}, "a", buffering=1)
+print("argv", *sys.argv[1:], file=log)
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); s.settimeout(.1)
+to = ("127.0.0.1", int(sys.argv[sys.argv.index("--udp-port") + 1])); end = time.monotonic() + 9
+s.sendto(struct.pack("=Qiiiiii", 0, -1, -1, -1, -1, 0, 0), to)
+while time.monotonic() < end:
+    s.sendto(struct.pack("=IiiiQ", 0x56414C31, 1, 0, 1, int(time.monotonic() * 1000)), to)
+    try: d = s.recv(64)
+    except TimeoutError: continue
+    except ConnectionError: continue
+    m, revs, kind, _ = struct.unpack("=Iiii", d); print("want", time.monotonic(), revs, kind, file=log)
+    if m != 0x574E5431: print("bad", file=log)
+""")
+        os.chmod(reader, 0o755)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        p = subprocess.Popen([WORKER + "-up", "--draw-live", "--scene", "band", "--pipeline", "--udp-port", str(port), "--settings", settings, "--collector", reader,
+                              "--host", "127.0.0.1", "--seconds", "16"], stderr=subprocess.DEVNULL)
+        t0, back = time.monotonic(), []
+
+        def at(a, b):
+            return {tuple(map(int, l.split()[2:])) for l in open(log) if l.startswith("want") and a < float(l.split()[1]) - t0 < b}
+
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as cds:
+            cds.settimeout(.05)
+            while (t := time.monotonic() - t0) < 14:
+                rpm, gear = (900, 5) if t < 3 else (0, 5) if t < 4.5 else (900, 3) if t < 6 else (None, 5)   # drives; engine off; P; CDS silent
+                if rpm is not None:
+                    cds.sendto(struct.pack("=Qiiiiii", int(time.monotonic() * 1000), rpm, -1, gear, 3, 1, 0), ("127.0.0.1", port))
+                try:
+                    back.append(struct.unpack("=IiiiQ", cds.recv(64)))
+                except (TimeoutError, ConnectionError):
+                    pass
+                time.sleep(.05)
+        p.wait(30)
+        lines = open(log).read().splitlines()
+        argv = [l for l in lines if l.startswith("argv")]
+        assert "--on-demand" in argv[0] and "--gear" not in argv[0] and "bad" not in lines, argv
+        assert at(2, 3) == {(0, 1)}, at(2, 3)
+        assert at(3.7, 4.5) == {(0, 0)}, at(3.7, 4.5)
+        assert at(5.2, 6) == {(0, 0)}, at(5.2, 6)
+        assert at(8.2, 9) and all(revs == 1 for revs, _ in at(8.2, 9)), at(8.2, 9)
+        assert len(argv) == 2, argv                                          # it ended after 9 s and was started again 2 s later
+        assert back and all(b[0] == 0x56414C31 and b[1:3] == (1, 0) for b in back) and len(back) < 12, back
+        assert {b[3] for b in back[1:]} == {1}, back                         # "not on this car", for the menu
 
 
 def check_dump():
@@ -183,5 +246,6 @@ if __name__ == "__main__":
     check_story()
     check_car_modes_without_dsi()
     check_camera()
+    check_value()
     print("hud worker tests passed")
     sys.exit(0)

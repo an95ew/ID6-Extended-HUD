@@ -77,22 +77,21 @@ static int read_gear(struct diag_link *link, int *raw, int *last_logged) {
     return 0;
 }
 
-/* --on-demand: revs until the worker says otherwise, and again when it has said nothing for WANT_MS. A frame that
-   does not get through is lost: the next one is newer. */
+/* --on-demand: nothing until the worker says what it wants, so a sleeping car is not asked; revs when it says nothing for WANT_MS. An empty
+   frame tells the worker where to send that. A frame that does not get through is lost: the next one is newer. */
 enum { WANT_MS = 3000 };
 static void run_on_demand(struct diag_link *link, int sock, const struct sockaddr_in *dest, pid_t parent) {
     struct ev_poll poll_;
     struct sockaddr_in from;
     socklen_t fromlen;
-    uint64_t want_at = bd_mono_ms();
-    int was_up = 0;
+    uint64_t want_at = bd_mono_ms(), hello_at = 0;
+    int was_up = 0, told = 0;
     memset(&from, 0, sizeof from);
     from.sin_family = AF_INET;
     from.sin_addr = dest->sin_addr;
     bind(sock, (struct sockaddr *)&from, sizeof from);   /* any port, reachable from this node only */
     fcntl(sock, F_SETFL, fcntl(sock, F_GETFL) | O_NONBLOCK);
     ev_init(&poll_);
-    ev_want(&poll_, 1, VALUE_OFF);
     while (diag_running && getppid() == parent && !diag_link_lost(link)) {
         struct ev_request q;
         struct want_frame w;
@@ -106,9 +105,15 @@ static void run_on_demand(struct diag_link *link, int sock, const struct sockadd
                 from.sin_addr.s_addr == dest->sin_addr.s_addr && from.sin_port == dest->sin_port) {
                 ev_want(&poll_, w.revs, w.kind);
                 want_at = bd_mono_ms();
+                told = 1;
             }
         now = bd_mono_ms();
         if (now - want_at >= WANT_MS) ev_want(&poll_, 1, VALUE_OFF);
+        if ((!told || now - want_at > 1000) && now - hello_at >= 500) {
+            struct drive_frame f = { now, -1, -1, -1, -1, DRIVE_SRC_OBD, 0 };
+            sendto(sock, &f, sizeof f, 0, (const struct sockaddr *)dest, sizeof *dest);
+            hello_at = now;
+        }
         diag_link_tick(link);
         if (ev_next(&poll_, now, &q) && (up = diag_link_up(link))) {
             struct ev_result r;
