@@ -82,8 +82,14 @@ static int read_gear(struct diag_link *link, int *raw, int *last_logged) {
 enum { WANT_MS = 3000 };
 static void run_on_demand(struct diag_link *link, int sock, const struct sockaddr_in *dest, pid_t parent) {
     struct ev_poll poll_;
+    struct sockaddr_in from;
+    socklen_t fromlen;
     uint64_t want_at = bd_mono_ms();
     int was_up = 0;
+    memset(&from, 0, sizeof from);
+    from.sin_family = AF_INET;
+    from.sin_addr = dest->sin_addr;
+    bind(sock, (struct sockaddr *)&from, sizeof from);   /* any port, reachable from this node only */
     fcntl(sock, F_SETFL, fcntl(sock, F_GETFL) | O_NONBLOCK);
     ev_init(&poll_);
     ev_want(&poll_, 1, VALUE_OFF);
@@ -95,8 +101,9 @@ static void run_on_demand(struct diag_link *link, int sock, const struct sockadd
         unsigned idle;
         ssize_t got;
         int up = 1;
-        while ((got = recv(sock, &w, sizeof w, 0)) >= 0)
-            if (got == (ssize_t)sizeof w && w.magic == WANT_MAGIC) {
+        while (fromlen = sizeof from, (got = recvfrom(sock, &w, sizeof w, 0, (struct sockaddr *)&from, &fromlen)) >= 0)
+            if (got == (ssize_t)sizeof w && w.magic == WANT_MAGIC &&   /* only from the worker this collector reports to */
+                from.sin_addr.s_addr == dest->sin_addr.s_addr && from.sin_port == dest->sin_port) {
                 ev_want(&poll_, w.revs, w.kind);
                 want_at = bd_mono_ms();
             }

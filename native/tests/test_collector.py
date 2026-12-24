@@ -120,7 +120,7 @@ class CollectorTest(unittest.TestCase):
             self.assertEqual([f[1:3] for f in self.frames(listener, 2)], [(6250, 100), (6250, 101)])
         self.assertIn("reading 01 0D alone", err)
 
-    def on_demand(self, answers, script, seconds):
+    def on_demand(self, answers, script, seconds, stranger=False):
         """The collector with --on-demand against a stand-in gateway; script(t) says what the worker wants. -> requests with their time, frames"""
         got, frames, stop = [], [], threading.Event()
         with socket.socket() as srv, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
@@ -159,7 +159,8 @@ class CollectorTest(unittest.TestCase):
                         pass
                     want = script(t)
                     if peer and want and t - last > .3:
-                        udp.sendto(struct.pack("=Iiii", 0x574E5431, *want, 0), peer)
+                        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other:   # not the worker's port
+                            (other if stranger else udp).sendto(struct.pack("=Iiii", 0x574E5431, *want, 0), peer)
                         last = t
                 self.assertIsNone(p.poll())
             finally:
@@ -179,6 +180,10 @@ class CollectorTest(unittest.TestCase):
         self.assertGreater(len(values), 5)
         self.assertEqual(values[0][:4], (0x56414C31, 1, 149000, 0))
         self.assertEqual(struct.unpack("=Qiiiiii", frames[0][1])[1], 6250)
+
+    def test_on_demand_obeys_only_the_worker(self):
+        got, _ = self.on_demand(self.ENGINE, lambda t: (0, 1), 1, stranger=True)
+        self.assertEqual({r for _, r in got}, {"010c"})
 
     def test_on_demand_silence(self):
         got, _ = self.on_demand(self.ENGINE, lambda t: (0, 0), 3)
