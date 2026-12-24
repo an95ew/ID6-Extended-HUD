@@ -29,7 +29,7 @@ static struct {
     int n_refuse;
     struct { char prefix[HEX_MAX]; uint8_t reply[REPLY_MAX]; size_t n; } raw[MAX_RAW];
     int n_raw;
-    int silent_from, silent_n, tunnel_refused, drop_at, pending, hold_ms;
+    int silent_from, silent_n, tunnel_refused, drop_at, pending, hold_ms, answer_as;
     uint8_t slot[REQ_MAX];
     size_t slot_n;
     int slot_seq, slot_full, seq, overlaps;
@@ -43,6 +43,7 @@ static pthread_cond_t g_cv = PTHREAD_COND_INITIALIZER;
 static pthread_t g_thr;
 static int g_thr_running;
 static void (*g_handshake)(void);
+static int g_ecu = 0x12;          /* the ECU of the last request */
 
 static void sleep_us(long us)
 {
@@ -115,7 +116,9 @@ void fake_dme_deliver_tunnel_reply(uint16_t fkt, const uint8_t *inner, size_t il
     data[dn++] = 0xF0; data[dn++] = 0x63;
     data[dn++] = 0x71; data[dn++] = 0x01;
     data[dn++] = 0x0F; data[dn++] = 0x0B;
-    data[dn++] = 0x12;
+    pthread_mutex_lock(&g_mu);
+    data[dn++] = (uint8_t)(g.answer_as ? g.answer_as : g_ecu);
+    pthread_mutex_unlock(&g_mu);
     data[dn++] = (uint8_t)(ilen >> 8); data[dn++] = (uint8_t)ilen;
     memcpy(data + dn, inner, ilen);
     fake_dme_deliver_payload(fkt, data, dn + ilen);
@@ -268,6 +271,7 @@ static void on_send(const fake_req_t *r)
     pthread_mutex_lock(&g_mu);
     if (g.slot_full) g.overlaps++;
     memcpy(g.slot, w->bytes + TUNNEL_HDR, n);
+    g_ecu = w->bytes[TUNNEL_HDR - 3];
     g.slot_n = n;
     g.slot_seq = ++g.seq;
     g.slot_full = 1;
@@ -280,6 +284,7 @@ void fake_dme_start(enum fake_handshake h)
 {
     pthread_mutex_lock(&g_mu);
     memset(&g, 0, sizeof g);
+    g_ecu = 0x12;
     pthread_mutex_unlock(&g_mu);
     fake_dme_set_handshake(h == FAKE_UP ? fake_dme_hs_up : h == FAKE_NO_TARGET ? fake_dme_hs_no_target : NULL);
     fake_dsi_set_run_hook(fake_dme_run_hook);
@@ -340,6 +345,7 @@ SETTER(fake_dme_pending, pending)
 SETTER(fake_dme_tunnel_refused, tunnel_refused)
 SETTER(fake_dme_drop_link_after, drop_at)
 SETTER(fake_dme_hold_ms, hold_ms)
+SETTER(fake_dme_answer_as, answer_as)
 #undef SETTER
 
 void fake_dme_silent_window(int from_request, int n_requests)
