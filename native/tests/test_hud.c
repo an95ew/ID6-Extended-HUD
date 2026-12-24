@@ -1828,43 +1828,57 @@ static void test_band_slow_link(void) {
         }
     assert(n[0][0] > 200 && n[0][1] > n[0][0] && n[0][2] > n[0][1]);
 }
+static hud_band_side side_cam(int limit, int dist, int orange) {
+    hud_band_side s;
+    memset(&s, 0, sizeof s);
+    s.limit = limit; s.dist_m = dist; s.show_m = 500; s.orange = orange;
+    return s;
+}
+static hud_band_side side_value(const char *digits, const char *name, const char *unit) {
+    hud_band_side s;
+    memset(&s, 0, sizeof s);
+    s.show_m = 500;
+    strcpy(s.value.digits, digits); strcpy(s.value.name, name); strcpy(s.value.unit, unit);
+    return s;
+}
 /* The camera warning: comes up whole, shrinks its bar, goes; alone and with the band, which it never disturbs. */
-static void test_band_cam(void) {
+static void test_band_area(void) {
     static uint32_t want[250 * 116], got[250 * 116], none[250 * 116];
     static hud_band d;
     static hud_batch b;
     hud_band_zones z;
     hud_band_values v = { 3000, 3 };
+    hud_band_side s, nothing = side_cam(0, 0, 0);
     uint32_t now = 5000;
     unsigned i;
     int r, n, with, seen, reds = 0;
     hud_band_zones_default(&z);
     for (with = 0; with < 2; with++) {
         memset(g_surf, 0, sizeof g_surf);
-        g_surf[25].shown = g_surf[24].shown = 1;                            /* left behind by a worker that died */
+        g_surf[25].shown = g_surf[24].shown = g_surf[23].shown = 1;         /* left behind by a worker that died */
         hud_band_init(&d);
         hud_batch_init(&b);
-        assert(hud_band_cam(&b, &d, &z, 0, 0, 500, 0, now += 500) == 2);    /* so it hides them first, and only once */
+        assert(hud_band_area(&b, &d, &z, &nothing, now += 500) == 3);       /* so it hides them first, and only once */
         term_take(&b, 0);
         assert(!g_surf[25].shown && !g_surf[24].shown);
         hud_batch_init(&b);
-        assert(hud_band_cam(&b, &d, &z, 0, 0, 500, 0, now += 500) == 0);
+        assert(hud_band_area(&b, &d, &z, &nothing, now += 500) == 0);
         while (with && !d.have) { hud_batch_init(&b); assert(hud_band_frame(&b, &d, &z, &v, now += 500) >= 0); term_take(&b, 0); }
         memset(none, 0, sizeof none);
         if (with) hud_band_compose(&z, &v, none);
         for (r = 500, seen = 0; r >= -50; r -= 10) {                        /* 50, then another camera with 130 at once, orange */
-            int limit = r > 200 ? 50 : 130, orange = r <= 200;
+            s = side_cam(r > 200 ? 50 : 130, r, r <= 200);
             memcpy(want, none, sizeof want);
-            hud_band_compose_cam(&z, limit, r, 500, orange, want);
+            hud_band_compose_area(&z, &s, want);
             for (n = 0; n < 12; n++) {
                 hud_batch_init(&b);
-                assert(hud_band_cam(&b, &d, &z, limit, r, 500, orange, now += 200) >= 0);
+                assert(hud_band_area(&b, &d, &z, &s, now += 200) >= 0);
                 term_take(&b, 0);
                 term_picture(got);                                          /* after every batch: all of it or nothing */
-                if (d.cam_step != 2) assert(same_picture(got, none));
+                if (d.area != 2) assert(same_picture(got, none));
                 else assert(same_picture(got, want)), seen++;
                 for (i = 0; i < b.n; i++) assert(b.call[i].len <= HUD_BAND_PIECE);
-                if (d.cam_step == 2) { hud_batch_init(&b); assert(hud_band_cam(&b, &d, &z, limit, r, 500, orange, now += 200) == 0); break; }
+                if (d.area == 2) { hud_batch_init(&b); assert(hud_band_area(&b, &d, &z, &s, now += 200) == 0); break; }
             }
             assert(n < 12);
         }
@@ -1873,22 +1887,26 @@ static void test_band_cam(void) {
             hud_batch_init(&b); assert(!hud_band_clear(&b, &d)); term_take(&b, 0);
             term_picture(got);
             memset(want, 0, sizeof want);
-            hud_band_compose_cam(&z, 130, -50, 500, 1, want);
+            s = side_cam(130, -50, 1);
+            hud_band_compose_area(&z, &s, want);
             assert(same_picture(got, want));
         }
         hud_band_forget(&d);                                                /* an error: hidden, then whole again */
-        for (n = 0; d.cam_step != 2; n++) {
-            hud_batch_init(&b); assert(hud_band_cam(&b, &d, &z, 90, 300, 500, 0, now += 200) >= 0 && n < 12); term_take(&b, 0);
-            if (d.cam_step != 2) assert(!g_surf[25].shown && !g_surf[24].shown);
+        s = side_cam(90, 300, 0);
+        for (n = 0; d.area != 2; n++) {
+            hud_batch_init(&b); assert(hud_band_area(&b, &d, &z, &s, now += 200) >= 0 && n < 12); term_take(&b, 0);
+            if (d.area != 2) assert(!g_surf[25].shown && !g_surf[24].shown);
         }
         hud_batch_init(&b);
-        assert(hud_band_cam(&b, &d, &z, 0, 0, 500, 0, now += 10) == 2 && b.together == 2);   /* it goes at once */
-        hud_batch_init(&b); assert(!hud_band_cam_clear(&b, &d) && b.n == 4); term_take(&b, 0);
+        assert(hud_band_area(&b, &d, &z, &nothing, now += 10) == 3 && b.together == 3);   /* it goes at once */
+        term_take(&b, 0);
+        hud_batch_init(&b); assert(!hud_band_area_clear(&b, &d)); term_take(&b, 0);
         assert(!g_surf[24].have && !g_surf[25].have && !g_surf[24].shown && !g_surf[25].shown);
     }
     /* the owner's red camera, its place, and nothing of it over the gear or the scale */
     memset(want, 0, sizeof want);
-    hud_band_compose_cam(&z, 50, 500, 500, 0, want);
+    s = side_cam(50, 500, 0);
+    hud_band_compose_area(&z, &s, want);
     for (i = 0; i < 250 * 116; i++) {
         if (want[i] & 0xFFFFFF) assert((int)(i % 250) >= HUD_BAND_FREE_X && (int)(i / 250) >= HUD_BAND_FREE_Y);
         reds += is_red(want[i]);
@@ -1897,12 +1915,147 @@ static void test_band_cam(void) {
         static const int limits[4] = { 50, 70, 90, 110 };
         int x, y, from = 250, to = 0;
         memset(got, 0, sizeof got);
-        hud_band_compose_cam(&z, limits[r], 500, 500, 0, got);
+        s = side_cam(limits[r], 500, 0);
+        hud_band_compose_area(&z, &s, got);
         for (y = 63; y < 65; y++) for (x = 163; x < 179; x++) assert(!(got[y * 250 + x] & 0xFFFFFF) || (got[y * 250 + x] & 0xFFFFFF) == 0xF4F4F4);
         for (y = 61; y < 71; y++) for (x = 161; x < 181; x++) if ((got[y * 250 + x] & 0xFF) > 200) { from = x < from ? x : from; to = x > to ? x : to; }
         assert(from >= 164 && to <= 177 && abs(from + to + 1 - 2 * 171) <= 1);   /* in the middle of the ring */
     }
     assert(reds > 350 && is_red(want[56 * 250 + 118]) && is_red(want[54 * 250 + 170]) && (want[83 * 250 + 183] & 0xFFFFFF) == 0xF4F4F4);
+}
+/* The value and the camera share the area. After every single call the HUD shows one whole picture of the allowed ones. */
+static uint32_t g_ok[8][250 * 116];
+static int g_nok;
+static void allow(const hud_band_zones *z, const hud_band_side *s, const uint32_t *under) {
+    assert(g_nok < 8);
+    memcpy(g_ok[g_nok], under, sizeof g_ok[0]);
+    if (s) hud_band_compose_area(z, s, g_ok[g_nok]);
+    g_nok++;
+}
+static void allow_cam(const hud_band_zones *z, hud_band_side s, const uint32_t *under) {
+    int i;
+    allow(z, &s, under);
+    allow(z, &s, under);   /* and without its bar, which comes one call later */
+    for (i = 82 * 250; i < 86 * 250; i++) if (i % 250 >= 116) g_ok[g_nok - 1][i] = under[i];
+}
+static int area_go(hud_band *d, const hud_band_zones *z, const hud_band_side *s, uint32_t now) {
+    static uint32_t got[250 * 116];
+    static hud_batch b, one;
+    unsigned i;
+    int k, n;
+    hud_batch_init(&b);
+    n = hud_band_area(&b, d, z, s, now);
+    assert(n >= 0);
+    for (i = 0; i < b.n; i++) {
+        assert(b.call[i].len <= HUD_MAX_BITMAP);
+        hud_batch_init(&one); one.call[0] = b.call[i]; one.n = 1;
+        term_take(&one, 0);
+        term_picture(got);
+        for (k = 0; k < g_nok && !same_picture(got, g_ok[k]); k++) { }
+        assert(k < g_nok);
+    }
+    return n;
+}
+static int area_shows(const hud_band_zones *z, const hud_band_side *s, const uint32_t *under) {
+    static uint32_t got[250 * 116], want[250 * 116];
+    memcpy(want, under, sizeof want);
+    hud_band_compose_area(z, s, want);
+    term_picture(got);
+    return same_picture(got, want);
+}
+static void test_band_value(void) {
+    static const char *const text[][3] = { { "-0.6", "BOOST", "BAR" }, { "22", "BOOST", "PSI" }, { "14.7", "AFR", "" }, { "266", "COOLANT", "*F" }, { "104", "TRANS", "*C" }, { "-13", "INTAKE", "*F" }, { "90", "OIL", "*C" } };
+    static uint32_t none[250 * 116], px[250 * 116];
+    static hud_band d;
+    static hud_batch b;
+    hud_band_zones z;
+    hud_band_values v = { 3000, 3 };
+    hud_band_side a = side_value("1.4", "BOOST", "BAR"), a2 = side_value("-0.6", "BOOST", "BAR"), o = side_value("104", "OIL", "*C"), c = side_cam(50, 500, 0), c2 = side_cam(90, 300, 0), nothing = side_cam(0, 0, 0);
+    uint32_t now = 5000;
+    int with, k, n, i;
+    unsigned m;
+    hud_band_zones_default(&z);
+    c.value = c2.value = a.value;
+    for (k = 0; k < (int)(sizeof text / sizeof *text); k++) {   /* inside its place, and the digits clear of the name */
+        hud_band_side s = side_value(text[k][0], text[k][1], text[k][2]);
+        int lit = 0;
+        memset(px, 0, sizeof px);
+        hud_band_compose_area(&z, &s, px);
+        for (i = 0; i < 250 * 116; i++) if (px[i] & 0xFFFFFF) {
+            assert(i % 250 >= 116 && i % 250 < 234 && i / 250 >= 60 && i / 250 < 78 && (i % 250 < 164 || i % 250 >= 170));
+            lit += i % 250 < 164;
+        }
+        assert(lit > 150);
+    }
+    for (with = 0; with < 2; with++) for (k = 1; k <= 24; k++) {   /* every change, broken off after k batches by the next one */
+        memset(g_surf, 0, sizeof g_surf);
+        hud_band_init(&d);
+        while (with && !d.have) { hud_batch_init(&b); assert(hud_band_frame(&b, &d, &z, &v, now += 500) >= 0); term_take(&b, 0); }
+        memset(none, 0, sizeof none);
+        if (with) hud_band_compose(&z, &v, none);
+        g_nok = 0;
+        allow(&z, NULL, none); allow(&z, &a, none);
+        for (n = 0; n < 6; n++) area_go(&d, &z, &a, now += 300);
+        assert(area_shows(&z, &a, none) && !hud_band_area_moves(&d, &a) && area_go(&d, &z, &a, now += 300) == 0);
+        allow(&z, &a2, none);
+        assert(!hud_band_area_moves(&d, &a2));
+        hud_batch_init(&b);                                     /* the digits alone: one small call */
+        d.hold = 1; assert(hud_band_area(&b, &d, &z, &a2, now += 300) == 0); d.hold = 0;
+        assert(hud_band_area(&b, &d, &z, &a2, now += 300) == 1 && b.call[0].len <= 850);
+        term_take(&b, 0);
+        assert(area_shows(&z, &a2, none));
+        area_go(&d, &z, &a, now += 300);
+        allow_cam(&z, c, none);
+        for (n = 0; n < k; n++) area_go(&d, &z, &c, now += 200);                 /* a camera, gone after k batches */
+        if (k > 12) assert(area_shows(&z, &c, none));
+        for (n = 0; n < 6; n++) area_go(&d, &z, &a, now += 200);
+        assert(area_shows(&z, &a, none));
+        for (n = 0; n < 12; n++) area_go(&d, &z, &c, now += 200);
+        for (n = 0; n < k; n++) area_go(&d, &z, &a, now += 200);                 /* back after k batches */
+        allow_cam(&z, c2, none);
+        for (n = 0; n < 20; n++) area_go(&d, &z, &c2, now += 200);               /* another one */
+        assert(area_shows(&z, &c2, none));
+        g_nok = 0; allow(&z, NULL, none); allow(&z, &a, none); allow(&z, &o, none); allow_cam(&z, c2, none);
+        for (n = 0; n < k % 9; n++) area_go(&d, &z, &a, now += 200);
+        for (n = 0; n < 8; n++) area_go(&d, &z, &o, now += 200);                 /* another value in the menu */
+        assert(area_shows(&z, &o, none));
+        for (n = 0; n < k; n++) area_go(&d, &z, &c2, now += 200);
+        hud_band_forget(&d);                                                     /* an error at any moment */
+        if (with) while (!d.have) { hud_batch_init(&b); assert(hud_band_frame(&b, &d, &z, &v, now += 500) >= 0); term_take(&b, 0); }
+        for (n = 0; n < 9; n++) area_go(&d, &z, &o, now += 200);
+        assert(area_shows(&z, &o, none));
+        for (n = 0; n < 3; n++) area_go(&d, &z, &nothing, now += 200);           /* the engine stops */
+        assert(area_shows(&z, &nothing, none) && !g_surf[24].shown && !g_surf[25].shown);
+    }
+    for (n = 0; n < 6; n++) area_go(&d, &z, &o, now += 200);   /* it belongs to the bar: both go in one batch, the band first */
+    hud_batch_init(&b); assert(!hud_band_clear(&b, &d)); term_take(&b, 0);
+    assert(d.area == 0 && !g_surf[23].shown && !g_surf[24].shown && !g_surf[25].shown && b.call[1].fkt == 0x204 && hud_call_bytes(&b.call[1])[1] == 23);
+    /* a slow load: the number stands still, but not for long */
+    memset(none, 0, sizeof none);
+    memset(g_surf, 0, sizeof g_surf); hud_band_init(&d);
+    g_nok = 0; allow(&z, NULL, none); allow(&z, &a, none); allow_cam(&z, c, none);
+    for (n = 0; n < 6; n++) area_go(&d, &z, &a, now += 300);
+    area_go(&d, &z, &c, now += 300); area_go(&d, &z, &c, now += 300);
+    assert(area_shows(&z, &a, none));
+    area_go(&d, &z, &c, now += 1600);
+    assert(area_shows(&z, &nothing, none));
+    for (n = 0; n < 12; n++) area_go(&d, &z, &c, now += 300);
+    assert(area_shows(&z, &c, none));
+    /* what goes first */
+    d.step = 4; d.gear = 3; d.lit = 0;
+    v.rpm = 3000; v.gear = 3; assert(!hud_band_event(&d, &z, &v));
+    v.gear = 4; assert(hud_band_event(&d, &z, &v));
+    v.gear = 3; v.rpm = z.shift; assert(hud_band_event(&d, &z, &v));
+    /* the prices */
+    for (n = 0, k = -16; k <= 266; k++) {
+        hud_band_side s = side_value("", "COOLANT", "*F");
+        snprintf(s.value.digits, sizeof s.value.digits, "%d", k);
+        hud_band_init(&d); d.area = 0;
+        hud_batch_init(&b); assert(hud_band_area(&b, &d, &z, &s, now += 1000) > 0);
+        for (m = 0; m < b.n; m++) if ((int)b.call[m].len > n) n = b.call[m].len;
+    }
+    printf("value: digits with the longest name at most %d bytes\n", n);
+    assert(n <= HUD_MAX_BITMAP);
 }
 /* What is sent, played into the stand-in terminal: the HUD always shows one whole picture. */
 static void test_band(void) {
@@ -2071,7 +2224,8 @@ int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0);   /* what was printed is there also when an assert stops us */
     test_band_look();
     test_band();
-    test_band_cam();
+    test_band_area();
+    test_band_value();
     test_band_small();
     test_band_slow_link();
     test_sender_depth();

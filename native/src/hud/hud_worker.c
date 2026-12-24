@@ -718,6 +718,7 @@ static int run_car(void)
     hud_palette pal_base = o.pal;
     static hud_band band;
     hud_band_zones zones;
+    hud_band_side side;
     unsigned band_bad = 0, band_fails = 0;
     uint32_t band_quiet = 0;
     clock_t cpu0;
@@ -1000,7 +1001,12 @@ static int run_car(void)
                     if (band_quiet && (int32_t)(band_quiet - t) > 0) { scene = HUD_SCENE_NONE; cam_mode = 0; }
                     else band_quiet = 0;
                     hud_batch_init(&b);
-                    if (hud_band_cam(&b, &band, &zones, cam_mode ? cam_limit : 0, cam_dist, set.cam_dist, set.cam_orange, t) > 0) {
+                    memset(&side, 0, sizeof side);
+                    side.limit = cam_mode ? cam_limit : 0;
+                    side.dist_m = cam_dist;
+                    side.show_m = set.cam_dist;
+                    side.orange = set.cam_orange;
+                    if (hud_band_area(&b, &band, &zones, &side, t) > 0) {
                         hud_sender_submit(&s, &b, now_ms());
                         lag_sent(&lag, 0);
                     } else if (scene == HUD_SCENE_RPM) {
@@ -1070,7 +1076,7 @@ static int run_car(void)
     if (drawn || (o.band && (o.mode == M_PARKED || o.mode == M_LIVE))) {
         wait_idle(&s, 2000);
         hud_batch_init(&b);
-        if (o.band) { hud_band_clear(&b, &band); hud_band_cam_clear(&b, &band); }
+        if (o.band) { hud_band_clear(&b, &band); hud_band_area_clear(&b, &band); }
         else hud_strip_clear(&b, &o.hh);
         hud_sender_submit(&s, &b, now_ms());
         wait_idle(&s, 2000);
