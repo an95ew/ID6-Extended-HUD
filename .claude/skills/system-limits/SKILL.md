@@ -87,7 +87,7 @@ The revs arrive ~10 times a second, so more than 10 pictures a second would be i
 
 **Delay** (first drive with the band, 2026-12-23; timed calls of runs 10 and 11): a picture is answered after **~40 ms + bytes / 7.7 KB/s**, one after another; show/hide calls take ~250 ms. While driving
 the car is slower: median 185 ms, 90 % within 460 ms, 1.1 s at worst. A model with a random extra wait (mean 60 ms) matches that and gave a delay of 460 ms for level 2 with eased revs, where the driver
-saw ~0.5 s; with raw revs, 2 under way and the 120 ms pause it gives ~290 ms at the same pictures/s and bytes/s. With the smaller pictures (soft edges in the artwork, bend 367 B on average instead of 651) the same replay
+saw ~0.5 s; with raw revs, 2 under way and the 120 ms pause it gives ~290 ms at the same pictures/s and bytes/s. With the smaller pictures (soft edges in the artwork, bend 367 B on average instead of 651; since 2026-12-24 ~450 B, ~10 ms more, see HUD-DESIGN rule 5) the same replay
 gives ~220 ms on a normal drive and ~335 ms in a hard pull (before ~290 and ~385). The floor, with almost no bytes, is ~150 ms. **Bytes are delay, and a queue is delay**: check the delay, not only pictures/s, before allowing more under way.
 The worker ends every drawing run with `[hud] load: … % of one core, … B/s`: read it on the car, not on the Mac.
 

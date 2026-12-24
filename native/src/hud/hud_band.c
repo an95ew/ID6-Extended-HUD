@@ -251,12 +251,10 @@ static struct {
     float at[PIXELS];               /* per pixel: how far along the fill's track */
     float hole[PIXELS];             /* the glass in the fill: the cuts at every 1000 and around the notches */
     uint8_t edge[PIXELS];           /* how much of the pixel the track covers, 0..255: the artwork darkens the rest, so the fill is sent in flat colours */
-    uint8_t hides[PIXELS];          /* the artwork is opaque here: what a moving picture has below it does not show */
     coded still;                    /* the artwork */
     uint8_t cam[26][68], ring[26][68];   /* the warning's camera and limit ring: how much of each pixel they cover, 0..64 */
 } k_art;
 static uint32_t g_px[PIXELS], g_mask[PIXELS], g_alt[PIXELS];
-enum { ANY = 1 };   /* in g_alt: this pixel is hidden, any value will do */
 
 /* Moves the box x, y, w, h of px (W x H) to its start. */
 static void crop(uint32_t *px, int x, int y, int w, int h)
@@ -265,22 +263,15 @@ static void crop(uint32_t *px, int x, int y, int w, int h)
     for (j = 0; j < h; j++) memmove(&px[j * w], &px[(y + j) * W + x], (size_t)w * sizeof *px);
 }
 
-/* Many pixels may take one of two values, or any, and look the same (alt): the choice that makes the longest runs. */
+/* Many pixels may take one of two values and look the same (alt): the choice that makes the longest runs. */
 static void settle(uint32_t *px, const uint32_t *alt, int n)
 {
-    int i, from;
+    int i, k, from;
     for (from = 0; from < n; from = i) {
-        uint32_t v[2] = { 0, 0 };
-        int have = 0, k;
-        for (i = from; i < n && i - from < 127; i++) {
+        uint32_t v[2] = { px[from], alt[from] };
+        for (i = from + 1; i < n && i - from < 127; i++) {
             uint32_t both[2];
             int m = 0;
-            if (alt[i] == ANY) continue;
-            if (!have) {
-                v[0] = px[i]; v[1] = alt[i];
-                have = 1;
-                continue;
-            }
             for (k = 0; k < 2; k++) if (v[k] == px[i] || v[k] == alt[i]) both[m++] = v[k];
             if (!m) break;
             v[0] = both[0]; v[1] = both[m - 1];
@@ -415,14 +406,15 @@ static int rest_left(void)
     return (int)ceilf(len - band_at(len, 2000) - 4);
 }
 
-/* Which pixels of a moving picture have a choice (g_alt): hidden ones; one left out because the bend under it (below) shows the same; and glass, black or
-   see-through, but only where nothing ever lies under it: not on the bend's track, not on the gear. */
+/* Which pixels of a moving picture have a choice (g_alt): one left out because the bend under it (below) shows the same; and glass, black or see-through,
+   but only where nothing ever lies under it: not on the bend's track, not on the gear. Pixels under the artwork have none: round a redrawn gear the
+   terminal shows them without the artwork for a while. */
 static void spare(const uint32_t *px, const uint32_t *below)
 {
     int i;
     for (i = 0; i < PIXELS; i++) {
         int gear = i % W >= k_surface[GEAR].x && i / W >= k_surface[GEAR].y;
-        g_alt[i] = k_art.hides[i] ? ANY : px[i] ? px[i] : below[i] ? below[i] : k_art.edge[i] || gear ? 0 : 0xFF000000u;
+        g_alt[i] = px[i] ? px[i] : below[i] ? below[i] : k_art.edge[i] || gear ? 0 : 0xFF000000u;
     }
 }
 
@@ -542,7 +534,6 @@ void hud_band_prepare(const hud_band_zones *z)
     }
     if (!k_art.have || z->yellow != k_art.yellow || z->red != k_art.red) {   /* the shift point changes no artwork */
         draw_art(z, g_px);
-        for (i = 0; i < PIXELS; i++) k_art.hides[i] = g_px[i] >> 24 == 255;
         code(g_px, NULL, 0, 0, 0, 0, &k_art.still, HUD_BAND_STILL);
         k_art.yellow = z->yellow;
         k_art.red = z->red;

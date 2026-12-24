@@ -9,7 +9,7 @@ a release.
 
 **Sport Bar**
 - Smaller pictures with the same look: the band trails the engine by about 0.2 s instead of 0.3 s (replay of real drives), with about a
-  third less data on the MOST bus on a normal drive. Tested on the desk and on the emulated display firmware, not yet on the car.
+  third less data on the MOST bus on a normal drive.
 
 ## 0.0.3 (2026-12-23)
 

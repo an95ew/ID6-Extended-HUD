@@ -1603,6 +1603,24 @@ static int same_picture(const uint32_t *a, const uint32_t *b) {
     for (i = 0; i < 250 * 116; i++) if ((a[i] & 0xFFFFFF) != (b[i] & 0xFFFFFF)) return 0;
     return 1;
 }
+/* Lit pixels of the bar's pictures where the HUD is black. The artwork does not always cover them: when the gear is redrawn, the terminal also redraws 3 rows above
+   it and 2 columns left of it without the artwork, and a cream corner showed there at every gear change (drive of 2026-12-24, reproduced on the emulated 6WB).
+   Not counted: the bend's resting tip, which the straight part covers itself, and the gaps between the lights (rows 0..17), far from any other surface. */
+static int hidden_colour(const uint32_t *hud) {
+    int x, y, n = 0;
+    for (y = 18; y < 116; y++)
+        for (x = 0; x < 250; x++) {
+            uint32_t v = 0;
+            int k;
+            for (k = 45; k > 0; k = k == 45 ? 39 : 0) {   /* 39 lies on 45 */
+                int i = x - g_surf[k].x, j = y - g_surf[k].y;
+                if (i < 0 || j < 0 || i >= g_surf[k].w || j >= g_surf[k].h) continue;
+                if (g_surf[k].px[j * g_surf[k].w + i] >> 24) v = g_surf[k].px[j * g_surf[k].w + i];
+            }
+            n += (v & 0xFFFFFF) && !(hud[y * 250 + x] & 0xFFFFFF);
+        }
+    return n;
+}
 static int is_red(uint32_t v) { return (v >> 16 & 255) > 90 && (v >> 8 & 255) * 3 < (v >> 16 & 255); }
 
 /* The M band in the G80 look: what is drawn. */
@@ -1718,12 +1736,12 @@ static void test_band_small(void) {
         for (i = 0; i < b.n; i++) {
             int bend = hud_call_handle(&b.call[i]) == 45;
             if (b.call[i].fkt != 0xC05) continue;
-            assert(b.call[i].len <= (bend ? 450 : 700));
+            assert(b.call[i].len <= (bend ? 610 : 700));
             if (bend) { sum += b.call[i].len; n++; }
         }
     }
     printf("bend: %u pictures, %u B on average\n", n, sum / n);
-    assert(n >= 30 && sum / n < 400);
+    assert(n >= 30 && sum / n < 480);
 }
 static void test_band_slow_link(void) {
     static const uint32_t link[3][2] = { { 7700, 250 }, { 7700, 400 }, { 4500, 400 } };   /* as measured; slow answers; the car busy with other things */
@@ -1881,6 +1899,7 @@ static void test_band(void) {
         term_picture(got);
         hud_band_compose(&z, &v, want);
         assert(same_picture(got, want));
+        assert(!hidden_colour(want));
     }
     printf("largest batch in a drive: %u B\n", big);
     /* the bar with all its lights is one small picture */

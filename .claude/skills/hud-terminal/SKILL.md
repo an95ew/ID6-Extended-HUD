@@ -53,6 +53,7 @@ Shipped HUD flags: `--most-inst 2 --handles 31,32 --canvas 120x72 --container 23
 - Builders: `hud_rle32`, `hud_bitmap_part`, `hud_bitmap_test_card` (`hud_proto.c`); scene: `hud_band.c` (M band, worker `--scene band`, what the app starts since 0.0.3). Format and surfaces: `docs/HUD-DESIGN.md` § Colour Pictures.
 - ResultAck `D` means accepted, **not visible**: the surface and its frame decide. ErrorAck `06 04` = wrong header byte (`--bitmap-hdr`), `0C 01` = call too long (`--part-bytes 438`).
 - A new picture replaces everything on its surface (no patching) `[static]`, also a small one of type `0x81` (`[w u16][h u16]` before the pixels, placed by x/y): send only the drawn part `[static]` (emulated firmware); both surfaces of a pair can be visible at once, so keep still artwork on one and the moving part on the other.
+- Never leave colour in a moving picture under opaque artwork: when `44` (the gear) is redrawn, a margin of 3 rows above and 2 columns left of it shows without the artwork on top `[verified]` (cream corner at every gear change, 2026-12-24; `docs/HUD-DESIGN.md` rule 5).
 - Artwork costs ~5.2 KB once, the M band's moving bar 0.1–0.7 KB, a Sport Bar frame ~0.4 KB. Keep the band's byte budget (`HUD_BAND_BYTES_PER_S`) and price changes with skill `system-limits`.
 - `hud_call.big` points at the caller's buffer until the call is sent: keep a ring of buffers.
 

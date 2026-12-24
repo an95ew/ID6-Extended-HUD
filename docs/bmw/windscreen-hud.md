@@ -53,6 +53,8 @@ Break one of these and half-changed pictures flash up, some for only 0.04 s.
 4. **Never higher than the surface:** 27 rows on `24`/`25`, 31 on `39`/`40`, 89 on `44`/`45`. Rows below that follow one redraw later or are cut off. [emulated]
 5. **Order the calls so the display is true after each one**, or draw hidden and show everything with the last call.
 6. **Keep still parts out of moving pictures.** Put them on a surface above or below and send them once. Soft edges too: lay black with alpha over a flat-coloured moving bar.
+   But never leave colour under an opaque part and count on it being covered: when a picture on `44` is replaced, a margin around it (3 rows above, 2 columns to the left)
+   is redrawn without the surface on top, and stays so until the next change nearby. [emulated; seen on the reference car 2026-12-24]
 
 A redraw takes up to about 40 ms. [emulated]
 
