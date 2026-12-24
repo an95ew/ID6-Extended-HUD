@@ -15,6 +15,8 @@ void hud_settings_default(hud_settings *s)
     s->cameras = 1;
     s->cam_dist = 500;   /* owner 2026-11-19: appear 500 m before */
     s->cam_orange = 0;
+    s->hud_value = 0;
+    s->units = 0;
     s->red = 0;
 }
 
@@ -43,6 +45,8 @@ int hud_settings_parse(hud_settings *s, const char *text, size_t len)
         { "cameras", offsetof(hud_settings, cameras), 0, 1 },
         { "cam_dist", offsetof(hud_settings, cam_dist), 100, 1500 },
         { "cam_orange", offsetof(hud_settings, cam_orange), 0, 1 },
+        { "hud_value", offsetof(hud_settings, hud_value), 0, 6 },   /* VALUE_TRANS */
+        { "units", offsetof(hud_settings, units), 0, 1 },
         { "red", offsetof(hud_settings, red), 0, 255 },
     };
     size_t i = 0;
@@ -71,9 +75,9 @@ int hud_settings_parse(hud_settings *s, const char *text, size_t len)
 int hud_settings_format(const hud_settings *s, char *out, size_t cap)
 {
     return snprintf(out, cap, "sport_bar=%d\nalways=%d\nshift_rpm=%d\nblink_rpm=%d\nin_flight=%d\nmerge_pts=%d\n"
-                    "cameras=%d\ncam_dist=%d\ncam_orange=%d\nred=%d\n",
+                    "cameras=%d\ncam_dist=%d\ncam_orange=%d\nhud_value=%d\nunits=%d\nred=%d\n",
                     s->sport_bar, s->always, s->shift_rpm, s->blink_rpm, s->in_flight, s->merge_pts, s->cameras,
-                    s->cam_dist, s->cam_orange, s->red);
+                    s->cam_dist, s->cam_orange, s->hud_value, s->units, s->red);
 }
 
 hud_scene hud_scene_select(const hud_settings *s, const hud_state *st)

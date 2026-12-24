@@ -5,6 +5,7 @@
 #include "hud/hud_gear.h"
 #include "hud/hud_cds.h"
 #include "hud/hud_band.h"
+#include "hud/hud_value.h"
 #include "hud/hud_cam.h"
 #include "drive_frame.h"
 #include <stdlib.h>
@@ -374,7 +375,7 @@ static void test_scene(void) {
     {
         hud_settings r;
         memset(&r, 0, sizeof r);
-        assert(hud_settings_parse(&r, text, strlen(text)) == 10 && !memcmp(&r, &s, sizeof r));
+        assert(hud_settings_parse(&r, text, strlen(text)) == 12 && !memcmp(&r, &s, sizeof r));
     }
 }
 
@@ -632,6 +633,79 @@ static void test_cds(void) {
 }
 
 /* The installed app's logic: settings round trip, toggles, when the worker runs, its command line, conflicts. */
+/* The live value: the text for a reading, when it is too old, and that noise does not make it flicker. */
+static void feed(hud_value *v, int kind, int milli, uint32_t at) {
+    struct value_frame f = { VALUE_MAGIC, kind, milli, VALUE_OK, at };
+    hud_value_feed(v, &f);
+}
+static const char *shows(int kind, int units, int milli) {
+    static char out[24];
+    hud_value v;
+    hud_value_text t;
+    hud_value_init(&v);
+    hud_value_want(&v, kind, units);
+    feed(&v, kind, milli, 1000);
+    hud_value_look(&v, 1, 1100, &t);
+    snprintf(out, sizeof out, "%s %s %s", t.name, t.digits, t.unit);
+    return out;
+}
+static void test_value(void) {
+    hud_value v;
+    hud_value_text t;
+    hud_settings s, r;
+    char buf[512];
+    int n;
+    assert(!strcmp(shows(VALUE_BOOST, 0, 149000), "BOOST 1.5 BAR") && !strcmp(shows(VALUE_BOOST, 1, 149000), "BOOST 22 PSI"));
+    assert(!strcmp(shows(VALUE_BOOST, 0, -60000), "BOOST -0.6 BAR") && !strcmp(shows(VALUE_BOOST, 0, -4000), "BOOST 0.0 BAR"));
+    assert(!strcmp(shows(VALUE_BOOST, 1, -3000), "BOOST 0 PSI") && !strcmp(shows(VALUE_BOOST, 0, -160000), "BOOST -1.6 BAR"));
+    assert(!strcmp(shows(VALUE_COOLANT, 0, 90000), "COOLANT 90 *C") && !strcmp(shows(VALUE_COOLANT, 1, 90000), "COOLANT 194 *F"));
+    assert(!strcmp(shows(VALUE_INTAKE, 1, -25000), "INTAKE -13 *F") && !strcmp(shows(VALUE_AFR, 1, 14700), "AFR 14.7 "));
+    assert(!strcmp(shows(VALUE_OIL, 0, 104000), "OIL 104 *C") && !strcmp(shows(VALUE_TRANS, 0, 81000), "TRANS 81 *C"));
+    /* noise: kept until clearly past the step */
+    hud_value_init(&v);
+    hud_value_want(&v, VALUE_BOOST, 0);
+    hud_value_look(&v, 1, 900, &t);
+    assert(!t.digits[0] && !t.name[0]);
+    feed(&v, VALUE_BOOST, 150000, 1000); hud_value_look(&v, 1, 1000, &t); assert(!strcmp(t.digits, "1.5"));
+    feed(&v, VALUE_BOOST, 155500, 1000); hud_value_look(&v, 1, 1000, &t); assert(!strcmp(t.digits, "1.5"));
+    feed(&v, VALUE_BOOST, 156500, 1000); hud_value_look(&v, 1, 1000, &t); assert(!strcmp(t.digits, "1.6"));
+    feed(&v, VALUE_BOOST, 154500, 1000); hud_value_look(&v, 1, 1000, &t); assert(!strcmp(t.digits, "1.6"));
+    /* too old */
+    hud_value_look(&v, 1, 2499, &t); assert(t.digits[0]);
+    hud_value_look(&v, 1, 2501, &t); assert(!t.digits[0] && !t.name[0]);
+    feed(&v, VALUE_BOOST, 100000, 3000); hud_value_look(&v, 1, 3100, &t); assert(!strcmp(t.digits, "1.0"));
+    /* the engine stops at a light and starts again: no old number */
+    hud_value_look(&v, 0, 3200, &t); assert(!t.digits[0]);
+    hud_value_look(&v, 1, 3300, &t); assert(!t.digits[0]);
+    feed(&v, VALUE_BOOST, 20000, 3400); hud_value_look(&v, 1, 3500, &t); assert(!strcmp(t.digits, "0.2"));
+    /* another kind in the menu: empty until its own reading; the other's late frame is ignored */
+    hud_value_want(&v, VALUE_OIL, 0); hud_value_look(&v, 1, 3500, &t); assert(!t.digits[0]);
+    feed(&v, VALUE_BOOST, 20000, 3500); hud_value_look(&v, 1, 3500, &t); assert(!t.digits[0]);
+    feed(&v, VALUE_OIL, 90000, 3600); hud_value_look(&v, 1, 8500, &t); assert(!strcmp(t.digits, "90"));
+    hud_value_look(&v, 1, 8700, &t); assert(!t.digits[0]);
+    /* units alone: the same reading in the new unit */
+    feed(&v, VALUE_OIL, 90000, 9000); hud_value_want(&v, VALUE_OIL, 1); hud_value_look(&v, 1, 9000, &t); assert(!t.digits[0]);
+    feed(&v, VALUE_OIL, 90000, 9100); hud_value_look(&v, 1, 9100, &t); assert(!strcmp(t.digits, "194"));
+    /* this car does not give it: remembered when the engine stops, gone when it does give it */
+    { struct value_frame f = { VALUE_MAGIC, VALUE_OIL, 0, VALUE_NOT_AVAILABLE, 9200 }; hud_value_feed(&v, &f); }
+    hud_value_look(&v, 1, 9200, &t); assert(!t.digits[0] && hud_value_missing(&v));
+    hud_value_look(&v, 0, 9300, &t); assert(hud_value_missing(&v));
+    hud_value_want(&v, VALUE_BOOST, 0); assert(!hud_value_missing(&v));
+    hud_value_want(&v, VALUE_OIL, 0); assert(hud_value_missing(&v));
+    feed(&v, VALUE_OIL, 90000, 9400); assert(!hud_value_missing(&v));
+    hud_value_want(&v, VALUE_OFF, 0); hud_value_look(&v, 1, 9400, &t); assert(!t.digits[0]);
+    /* the settings: off and metric in a file from before; bad values ignored */
+    hud_settings_default(&s);
+    assert(s.hud_value == 0 && s.units == 0);
+    hud_settings_parse(&s, "sport_bar=1\ncam_dist=800\n", 25);
+    assert(s.hud_value == 0 && s.units == 0 && s.cam_dist == 800);
+    s.hud_value = VALUE_TRANS; s.units = 1;
+    n = hud_settings_format(&s, buf, sizeof buf);
+    hud_settings_default(&r);
+    assert(hud_settings_parse(&r, buf, (size_t)n) == 12 && !memcmp(&r, &s, sizeof r));
+    hud_settings_parse(&r, "hud_value=7\nunits=2\n", 20);
+    assert(r.hud_value == VALUE_TRANS && r.units == 1);
+}
 static void test_app(void) {
     char dir[] = "/tmp/hudappXXXXXX", buf[1024], path[300], st[128];
     const char *argv[HUD_APP_MAX_ARGS];
@@ -2009,6 +2083,7 @@ int main(void) {
     test_frames();
     test_scene();
     test_sender();
+    test_value();
     test_app();
     test_gear();
     test_cds();

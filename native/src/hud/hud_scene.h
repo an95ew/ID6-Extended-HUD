@@ -20,6 +20,8 @@ typedef struct {
     int cameras;          /* menu: Show camera warning; needs cameras.txt and the GPS from CDS */
     int cam_dist;         /* menu: Warning distance, metres before the camera (owner 2026-11-20: 300, 500, 800) */
     int cam_orange;       /* menu: Orange camera warning: the camera and its limit in orange (fill 5), else white */
+    int hud_value;        /* menu: HUD value, VALUE_* of drive_frame.h, 0 = off */
+    int units;            /* menu: Units, 0 metric (bar, C, m), 1 imperial (psi, F, ft) */
     int red;              /* the HUD's red as a fill index, 0 = none known (owner 2026-11-19: gear blink, 6000+ zone, camera) */
 } hud_settings;
 
