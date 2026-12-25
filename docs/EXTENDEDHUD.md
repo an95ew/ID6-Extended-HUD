@@ -27,12 +27,12 @@ HmiMain3D ── libExtendedHUD.so        HMI menu, settings persistence, worker
              hud-sportbar-qnx         Draws to factory HUD over MOST FBlock 0x82 (HUDTerminal), instance 2
                │ posix_spawn                     ▲ UDP 127.0.0.1:42873, {sampled_ms, rpm, kph, ...}
                ▼
-             shift-deck-qnx           Read-only OBD 01 0C (RPM) and 01 0D (speed) to DME 0x12 over HSFZ or the MOST tunnel
+             shift-deck-qnx           Read-only: the revs when CDS has none, and the chosen HUD value (OBD 01, UDS 22), over HSFZ or the MOST tunnel
 ```
 
-- The plugin persists configuration to `settings.txt` in its installation directory (`sport_bar`, `always`, `shift_rpm`, `blink_rpm`, `cameras`, `cam_dist`, `cam_orange`, etc.) using atomic write-and-rename. The worker reloads the file every second.
+- The plugin persists configuration to `settings.txt` in its installation directory (`sport_bar`, `always`, `shift_rpm`, `blink_rpm`, `cameras`, `cam_dist`, `cam_orange`, `hud_value`, `units`, etc.) using atomic write-and-rename. The worker reloads the file every second.
 - The worker runs only while **Show Sport Bar** or **Show camera warning** is enabled, and clears its HUD canvas when stopped.
-- The OBD collector (`native/src/collector.c` → `shift-deck-qnx`) is strictly read-only and issues only OBD service `01` requests. Its UDP port (`42873`) is distinct from `DRIVE_PORT` (`42863`) so it can coexist with ShiftDeck if installed.
+- The OBD collector (`native/src/collector.c` → `shift-deck-qnx`) is strictly read-only: OBD service `01` and UDS service `22` requests, nothing else. It asks only what the worker tells it to (`--on-demand`) and is silent otherwise. Only when CDS sends no revs does it keep asking for them, at least once a second, also with the engine off. The worker starts it again after 2, 5, 15, then every 60 s if it ends. Its UDP port (`42873`) is distinct from `DRIVE_PORT` (`42863`) so it can coexist with ShiftDeck if installed.
 - Primary vehicle telemetry comes from the HMI Car Data Service (CDS, below): engine RPM approximately every 100 ms, with gear and driving mode reported on change. The OBD collector (~260 ms per request over the MOST tunnel) acts as an automatic fallback when CDS is idle. Frames older than 2 s are treated as stale and not rendered.
 
 ## HUD Terminal (`0x82/02`)
@@ -51,11 +51,22 @@ On that canvas each frame sends `ImageRemoveAllItems` on the back buffer, sets t
 
 The **Sport Bar** is a colour band from 0 to 8,000 RPM with the current gear under it. It displays only when the engine is running and the transmission is in D, S, or M (including idle). With the engine off or in P, N, or R it stays clear. Gear data comes strictly from CDS `driving.gear` and is never estimated from RPM and speed; unmapped raw values are treated as non-drive states. Shift lights come on above the band: yellow from 700 RPM before the configured **Shift point** (`6,200–6,600` RPM, default `6,400`), red from it, all red and flashing over the limit. The **speed-camera warning** sits beside the gear, and shows in the same place when the band is off.
 
+**HUD value (not released yet, not yet tried on a car).** One live number of your choice right of the gear, with its name and unit: boost, AFR, intake air, coolant, oil or transmission temperature. It belongs to the Sport Bar: it shows only while the bar does, and goes with it. A speed-camera warning takes its place and gives it back. No reading, one outside what the sensor measures, or one older than 1.5 s (temperatures 5 s): the place stays empty, never an old or estimated number.
+
+| Value | Asked from the car | Any other car |
+|---|---|---|
+| Boost | `22 4205` − `22 4201` on B58 engines the app knows by `22 F150` | `01 0B` − `01 33`, in whole kPa; empty while the sensor is at its end (255 kPa on many cars, about 1.5 bar) |
+| AFR | `22 5889` on the same engines | `01 34` or `01 24`; empty when leaner than the sensor can measure |
+| Intake air, coolant, oil | `01 0F`, `01 05`, `01 5C` | the same |
+| Transmission | `22 DA12` or `22 6000` on gearboxes the app knows by `22 F150` | "Not on this car" |
+
+Through the MOST tunnel boost and AFR are read about four times a second, temperatures once a second. In the replay the number is about half a second old when it appears, and the revs in a hard pull appear up to 0.04 s later than without it (the menu says so). With the value off nothing is read or drawn for it.
+
 **Picture rate and load.** The worker sends one call per visible picture, at most 10 a second and 6 KB/s on average, with at most 2 under way (`--smooth 1`), the second only when the first has waited less than 120 ms, so a busy head unit gets the newest revs instead of a queue of old ones. The revs are drawn as the car sends them, without easing. The band then trails the engine by about 0.3 s, or about 0.2 s with the smaller pictures of the unreleased build (both from replays of real drives). Parked on the reference car: 8.2 pictures/s, 5.2 KB/s, 7.6 % of one core in a simulated pull. After every third failure it stays dark for 30 s before trying again.
 
 ## iDrive Menu
 
-The main page holds the status line and three submenus: **Sport Bar**, **Speed Camera Warning** and **App information**
+The main page holds the status line and four submenus: **Sport Bar**, **Speed Camera Warning**, **Units** and **App information**
 (a page with fixed rows does not scroll, so the options live in the submenus).
 
 | Submenu → row | Behavior |
@@ -64,9 +75,11 @@ The main page holds the status line and three submenus: **Sport Bar**, **Speed C
 | Sport Bar → Show Sport Bar | Enables or disables the sequential rev bar |
 | Sport Bar → Always show Sport Bar | Shows the bar in all driving modes; disabled while Sport Bar is off |
 | Sport Bar → Shift point | Submenu with five options (`6,200–6,600` RPM) where the red shift lights start |
+| Sport Bar → HUD value | Submenu: Off (default), Boost, AFR, Intake air, Coolant, Oil, Trans temperature; disabled while Sport Bar is off. The page says that a value makes the revs up to 0.04 s later. Says `Not on this car` when the car does not give it |
 | Speed Camera Warning → Show camera warning | Enables or disables GPS-based fixed speed-camera alerts |
 | Speed Camera Warning → Orange camera warning | Renders the camera in orange instead of red; disabled while camera warning is off |
 | Speed Camera Warning → Warning distance | Submenu: `300`, `500` (default), or `800` m lead distance; disabled while camera warning is off |
+| Units | Metric (bar, °C, m; default) or Imperial (psi, °F, ft), for the HUD value and the warning distance's label. A camera's limit stays the number on the road sign |
 | App information | Displays app version, release date, and installed camera database as `Speed cameras: <ISO>-<count>-<YYYY-MM-DD>` (e.g., `UA-426-2026-11-19`) |
 
 When **Always show Sport Bar** is unchecked, the bar appears only in Sport and Sport+ (read from CDS `driving.mode`).

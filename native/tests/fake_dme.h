@@ -20,6 +20,7 @@ void fake_dme_pending(int n);                                /* send n inner 7F 
 void fake_dme_silent_window(int from_request, int n_requests);          /* n_requests < 0 = forever */
 void fake_dme_tunnel_refused(int on);                        /* outer 7F 31 31 */
 void fake_dme_drop_link_after(int n_requests);               /* the link is lost at request n, once */
+void fake_dme_answer_as(int ecu);        /* the ECU byte of the replies; 0 = the one asked */
 void fake_dme_hold_ms(int ms);       /* each reply, and the DSI thread's stop, take this long; 0 = 1 ms */
 int  fake_dme_count(const char *hex_prefix);
 int  fake_dme_overlaps(void);                                /* a request arrived before the last reply */

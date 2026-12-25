@@ -93,6 +93,13 @@ class CarRunTest(unittest.TestCase):
             args = worker_args(STEPS[step], state)
             self.assertEqual(args[args.index("--smooth") + 1], level)
             self.assertIn("--pipeline", args)
+        for step, kind in (("V1", "1"), ("V2", "1"), ("V3", "1"), ("V4", "4"), ("V5", "1"), ("V6", "1")):
+            args = worker_args(STEPS[step], state)
+            self.assertEqual(args[args.index("--value-demo") + 1], kind)
+            self.assertEqual(args[args.index("--smooth") + 1], "1")
+        with tempfile.TemporaryDirectory() as folder, patch("hud_car_run.OURS", Path(folder) / "worker"), patch("hud_car_run.is_arm_elf", return_value=True):
+            (Path(folder) / "worker").write_bytes(b"elf")
+            self.assertIn(STEPS["V3"].args[STEPS["V3"].args.index("--settings") + 1], load_files("ours"))
         # Run 3, S0f as logged: the worker's alarm covered one page, not eight, and killed it mid-way (rc 142).
         log = ("[hud] 82/02 up, host 0101\n[hud] page 5 at 34.3 s: fill colours 32..39 left to right, 2273 ms, 0 errors,"
                " 0 timeouts\nAlarm clock \n[car-run] rc=142\n")

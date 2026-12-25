@@ -14,11 +14,11 @@ c() { qcc -V4.4.2,gcc_ntoarmv7le -Wc,-std=c99 -Wall -Wextra -Werror "$@"; }
 
 c -Isrc -Isrc/hud -O2 \
     src/hud/hud_worker.c src/hud/hud_most.c src/hud/hud_proto.c src/hud/hud_strip.c src/hud/hud_scene.c \
-    src/hud/hud_sender.c src/hud/hud_gear.c src/hud/hud_cam.c src/hud/hud_band.c \
+    src/hud/hud_sender.c src/hud/hud_gear.c src/hud/hud_cam.c src/hud/hud_band.c src/hud/hud_value.c \
     src/most/*.c -lm -lsocket -o out/hud-sportbar-qnx
 
 c -Isrc -O2 \
-    src/collector.c src/gauge_core.c src/diag_link.c src/most/*.c -Lout -lm -lsocket -o out/shift-deck-qnx
+    src/collector.c src/engine_value.c src/gauge_core.c src/diag_link.c src/most/*.c -Lout -lm -lsocket -o out/shift-deck-qnx
 
 for f in out/hud-sportbar-qnx out/shift-deck-qnx; do
     shasum -a 256 "$f" 2>/dev/null || sha256sum "$f"

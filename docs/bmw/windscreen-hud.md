@@ -55,8 +55,12 @@ Break one of these and half-changed pictures flash up, some for only 0.04 s.
 6. **Keep still parts out of moving pictures.** Put them on a surface above or below and send them once. Soft edges too: lay black with alpha over a flat-coloured moving bar.
    But never leave colour under an opaque part and count on it being covered: when a picture on `44` is replaced, a margin around it (3 rows above, 2 columns to the left)
    is redrawn without the surface on top, and stays so until the next change nearby. [emulated; seen on the reference car 2026-12-24]
+7. **Swap two contents of one place with one call.** Lay the new one on **opaque black** (alpha 255) on the upper surface while it is hidden, then show it: the black covers the old one below. The way back: hide it. Without the black, both show at once. [emulated]
 
 A redraw takes up to about 40 ms. [emulated]
+
+With a factory route running (parked), the factory arrow and street stayed on the display while pictures were drawn on `24`/`25` (frame `23`) and `39`/`40`/`44`/`45` (frame `38`),
+and after those surfaces were hidden and cleared. Frame `23` itself was never hidden. [verified]
 
 ## Palette of the polygons
 

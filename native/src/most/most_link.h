@@ -20,6 +20,7 @@ enum most_rc { MOST_REPLY = 0, MOST_TIMEOUT = -1, MOST_CLOSED = -2, MOST_NOROUTE
 enum most_open_rc { MOST_UP = 0, MOST_NO_TARGET = -1, MOST_NO_SERVER = -2, MOST_NO_LIBRARY = -3 };
 
 #define MOST_ECU_DME 0x12
+#define MOST_ECU_EGS 0x18    /* the gearbox */
 #define MOST_INNER_MAX 512   /* longest inner reply taken off the wire */
 
 /* Waits for the MOST client, registers the key, then waits for the target, each phase bounded by

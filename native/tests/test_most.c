@@ -471,6 +471,25 @@ static void test_request_wait_honours_timeout(void)
     alarm(0);
 }
 
+/* A reply counts only when it comes from the unit that was asked. */
+static void test_reply_from_another_ecu(void)
+{
+    uint8_t resp[64];
+    size_t rlen = 0;
+    alarm(10);
+    fake_dsi_reset();
+    fake_dme_start(FAKE_UP);
+    CHECK(most_open(2000) == MOST_UP);
+    fake_dme_answer_as(0x18);
+    CHECK(most_request_wait(MOST_ECU_DME, UDS_READ, 3, resp, sizeof resp, &rlen, 200) == MOST_TIMEOUT);
+    fake_dme_answer_as(0);
+    CHECK(most_request_wait(MOST_ECU_DME, UDS_READ, 3, resp, sizeof resp, &rlen, 1000) == MOST_REPLY);
+    CHECK(most_request_wait(MOST_ECU_EGS, UDS_READ, 3, resp, sizeof resp, &rlen, 1000) == MOST_REPLY);
+    CHECK(most_close() == 0);
+    fake_dme_stop();
+    alarm(0);
+}
+
 static void test_request_wait_cap_512(void)
 {
     static const uint8_t rq[] = { 0x19, 0x02, 0xAF };
@@ -598,6 +617,7 @@ int main(void)
     test_refusal_does_not_stick();
     test_many_reads_one_client();
     test_request_wait_honours_timeout();
+    test_reply_from_another_ecu();
     test_request_wait_cap_512();
     test_raw_obd_reply();
     test_raw_negative();

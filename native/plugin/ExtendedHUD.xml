@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Layout copied from the packaged HudTest.xml (property 20/21 = x/y, 9/10 = width/height).
-     src/extended_hud.cpp answers actions 21, 22, 25, 26, 31-35 and 41-43 and writes models 50-52 and 54-59 (58/59: the App information page).
-     Main page: status + three submenus, Sport Bar (state 184), Speed Camera Warning (185), App information (103); a page with
+     src/extended_hud.cpp answers actions 21, 22, 25, 26, 31-35, 41-43, 201-207 and 211-212 and writes models 50-52, 54-59, 192 and 193 (58/59: the App information page).
+     Main page: status + four submenus, Sport Bar (state 184; in it HUD value, 190), Speed Camera Warning (185), Units (191), App information (103); a page with
      fixed row positions does not scroll, so 7 rows did not fit (car run 8). The Shift point
      and Warning distance pages copy ShiftDeck's shift-light page (installed on the car): a label with the current value and
      one button per value. Ids 23, 53 and 153 were Navigation (now on the feature/nav branch): never reuse them. -->
@@ -21,6 +21,8 @@
       <hmiAction id="28" target="103" />
       <hmiAction id="182" target="184" />
       <hmiAction id="183" target="185" />
+      <hmiAction id="188" target="190" />
+      <hmiAction id="189" target="191" />
       <raAction id="31" />
       <raAction id="32" />
       <raAction id="33" />
@@ -29,6 +31,15 @@
       <raAction id="41" />
       <raAction id="42" />
       <raAction id="43" />
+      <raAction id="201" />
+      <raAction id="202" />
+      <raAction id="203" />
+      <raAction id="204" />
+      <raAction id="205" />
+      <raAction id="206" />
+      <raAction id="207" />
+      <raAction id="211" />
+      <raAction id="212" />
     </actions>
     <models>
       <raDataModel id="50" modelType="Richtext" />
@@ -40,6 +51,8 @@
       <raDataModel id="57" modelType="Richtext" />
       <raDataModel id="58" modelType="Richtext" />
       <raDataModel id="59" modelType="Richtext" />
+      <raDataModel id="192" modelType="Richtext" />
+      <raDataModel id="193" modelType="Richtext" />
     </models>
     <hmiStates>
       <hmiState id="100" text="ExtendedHUD">
@@ -62,9 +75,15 @@
               <property id="9" value="560" /><property id="10" value="56" />
             </properties>
           </button>
-          <button id="158" action="28" text="App information">
+          <button id="195" action="189" text="Units">
             <properties>
               <property id="20" value="46" /><property id="21" value="241" />
+              <property id="9" value="560" /><property id="10" value="56" />
+            </properties>
+          </button>
+          <button id="158" action="28" text="App information">
+            <properties>
+              <property id="20" value="46" /><property id="21" value="299" />
               <property id="9" value="460" /><property id="10" value="56" />
             </properties>
           </button>
@@ -87,6 +106,12 @@
           <button id="154" action="24" text="Shift point">
             <properties>
               <property id="20" value="96" /><property id="21" value="176" />
+              <property id="9" value="460" /><property id="10" value="56" />
+            </properties>
+          </button>
+          <button id="194" action="188" text="HUD value">
+            <properties>
+              <property id="20" value="96" /><property id="21" value="234" />
               <property id="9" value="460" /><property id="10" value="56" />
             </properties>
           </button>
@@ -127,9 +152,28 @@
       <hmiState id="102" parentId="185" text="Warning distance">
         <components>
           <label id="170" model="57" />
-          <button id="171" action="41" text="300 m" />
-          <button id="172" action="42" text="500 m" />
-          <button id="173" action="43" text="800 m" />
+          <button id="171" action="41" text="300 m / 1,000 ft" />
+          <button id="172" action="42" text="500 m / 1,600 ft" />
+          <button id="173" action="43" text="800 m / 2,600 ft" />
+        </components>
+      </hmiState>
+      <hmiState id="190" parentId="184" text="HUD value">
+        <components>
+          <label id="196" model="192" />
+          <button id="221" action="201" text="Off" />
+          <button id="222" action="202" text="Boost" />
+          <button id="223" action="203" text="AFR" />
+          <button id="224" action="204" text="Intake air" />
+          <button id="225" action="205" text="Coolant" />
+          <button id="226" action="206" text="Oil" />
+          <button id="227" action="207" text="Trans temperature" />
+        </components>
+      </hmiState>
+      <hmiState id="191" parentId="100" text="Units">
+        <components>
+          <label id="197" model="193" />
+          <button id="231" action="211" text="Metric (bar, C, m)" />
+          <button id="232" action="212" text="Imperial (psi, F, ft)" />
         </components>
       </hmiState>
       <hmiState id="103" parentId="100" text="App information">

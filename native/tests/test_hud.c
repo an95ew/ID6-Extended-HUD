@@ -5,6 +5,7 @@
 #include "hud/hud_gear.h"
 #include "hud/hud_cds.h"
 #include "hud/hud_band.h"
+#include "hud/hud_value.h"
 #include "hud/hud_cam.h"
 #include "drive_frame.h"
 #include <stdlib.h>
@@ -374,7 +375,7 @@ static void test_scene(void) {
     {
         hud_settings r;
         memset(&r, 0, sizeof r);
-        assert(hud_settings_parse(&r, text, strlen(text)) == 10 && !memcmp(&r, &s, sizeof r));
+        assert(hud_settings_parse(&r, text, strlen(text)) == 12 && !memcmp(&r, &s, sizeof r));
     }
 }
 
@@ -632,6 +633,88 @@ static void test_cds(void) {
 }
 
 /* The installed app's logic: settings round trip, toggles, when the worker runs, its command line, conflicts. */
+/* The live value: the text for a reading, when it is too old, and that noise does not make it flicker. */
+static void feed(hud_value *v, int kind, int milli, uint32_t at) {
+    struct value_frame f = { VALUE_MAGIC, kind, milli, VALUE_OK, at };
+    hud_value_feed(v, &f);
+}
+static const char *shows(int kind, int units, int milli) {
+    static char out[24];
+    hud_value v;
+    hud_value_text t;
+    hud_value_init(&v);
+    hud_value_want(&v, kind, units);
+    feed(&v, kind, milli, 1000);
+    hud_value_look(&v, 1, 1100, &t);
+    snprintf(out, sizeof out, "%s %s %s", t.name, t.digits, t.unit);
+    return out;
+}
+static void test_value(void) {
+    hud_value v;
+    hud_value_text t;
+    hud_settings s, r;
+    char buf[512];
+    int n;
+    assert(!strcmp(shows(VALUE_BOOST, 0, 149000), "BOOST 1.5 BAR") && !strcmp(shows(VALUE_BOOST, 1, 149000), "BOOST 22 PSI"));
+    assert(!strcmp(shows(VALUE_BOOST, 0, -60000), "BOOST -0.6 BAR") && !strcmp(shows(VALUE_BOOST, 0, -4000), "BOOST 0.0 BAR"));
+    assert(!strcmp(shows(VALUE_BOOST, 1, -3000), "BOOST 0 PSI") && !strcmp(shows(VALUE_BOOST, 0, -160000), "BOOST -1.6 BAR"));
+    assert(!strcmp(shows(VALUE_COOLANT, 0, 90000), "COOLANT 90 *C") && !strcmp(shows(VALUE_COOLANT, 1, 90000), "COOLANT 194 *F"));
+    assert(!strcmp(shows(VALUE_INTAKE, 1, -25000), "INTAKE -13 *F") && !strcmp(shows(VALUE_AFR, 1, 14700), "AFR 14.7 "));
+    assert(!strcmp(shows(VALUE_OIL, 0, 104000), "OIL 104 *C") && !strcmp(shows(VALUE_TRANS, 0, 81000), "TRANS 81 *C"));
+    /* noise: kept until clearly past the step */
+    hud_value_init(&v);
+    hud_value_want(&v, VALUE_BOOST, 0);
+    hud_value_look(&v, 1, 900, &t);
+    assert(!t.digits[0] && !t.name[0]);
+    feed(&v, VALUE_BOOST, 150000, 1000); hud_value_look(&v, 1, 1000, &t); assert(!strcmp(t.digits, "1.5"));
+    feed(&v, VALUE_BOOST, 155500, 1000); hud_value_look(&v, 1, 1000, &t); assert(!strcmp(t.digits, "1.5"));
+    feed(&v, VALUE_BOOST, 156500, 1000); hud_value_look(&v, 1, 1000, &t); assert(!strcmp(t.digits, "1.6"));
+    feed(&v, VALUE_BOOST, 154500, 1000); hud_value_look(&v, 1, 1000, &t); assert(!strcmp(t.digits, "1.6"));
+    /* too old */
+    hud_value_look(&v, 1, 2499, &t); assert(t.digits[0]);
+    hud_value_look(&v, 1, 2501, &t); assert(!t.digits[0] && !t.name[0]);
+    feed(&v, VALUE_BOOST, 100000, 3000); hud_value_look(&v, 1, 3100, &t); assert(!strcmp(t.digits, "1.0"));
+    /* the engine stops at a light and starts again: no old number */
+    hud_value_look(&v, 0, 3200, &t); assert(!t.digits[0]);
+    hud_value_look(&v, 1, 3300, &t); assert(!t.digits[0]);
+    feed(&v, VALUE_BOOST, 20000, 3400); hud_value_look(&v, 1, 3500, &t); assert(!strcmp(t.digits, "0.2"));
+    /* another kind in the menu: empty until its own reading; the other's late frame is ignored */
+    hud_value_want(&v, VALUE_OIL, 0); hud_value_look(&v, 1, 3500, &t); assert(!t.digits[0]);
+    feed(&v, VALUE_BOOST, 20000, 3500); hud_value_look(&v, 1, 3500, &t); assert(!t.digits[0]);
+    {   /* "no reading" empties the place at once; "not on this car" counts for the value it names, whatever is chosen by then */
+        struct value_frame f = { VALUE_MAGIC, VALUE_AFR, 0, VALUE_NO_READING, 9000 };
+        hud_value w;
+        hud_value_init(&w); hud_value_want(&w, VALUE_AFR, 0);
+        feed(&w, VALUE_AFR, 12200, 8900); hud_value_look(&w, 1, 9000, &t); assert(!strcmp(t.digits, "12.2"));
+        hud_value_feed(&w, &f); hud_value_look(&w, 1, 9000, &t); assert(!t.digits[0] && !hud_value_missing(&w));
+        f.kind = VALUE_OIL; f.state = VALUE_NOT_AVAILABLE; hud_value_feed(&w, &f);
+        assert(!hud_value_missing(&w)); hud_value_want(&w, VALUE_OIL, 0); assert(hud_value_missing(&w));
+    }
+    feed(&v, VALUE_OIL, 90000, 3600); hud_value_look(&v, 1, 8500, &t); assert(!strcmp(t.digits, "90"));
+    hud_value_look(&v, 1, 8700, &t); assert(!t.digits[0]);
+    /* units alone: the same reading in the new unit */
+    feed(&v, VALUE_OIL, 90000, 9000); hud_value_want(&v, VALUE_OIL, 1); hud_value_look(&v, 1, 9000, &t); assert(!t.digits[0]);
+    feed(&v, VALUE_OIL, 90000, 9100); hud_value_look(&v, 1, 9100, &t); assert(!strcmp(t.digits, "194"));
+    /* this car does not give it: remembered when the engine stops, gone when it does give it */
+    { struct value_frame f = { VALUE_MAGIC, VALUE_OIL, 0, VALUE_NOT_AVAILABLE, 9200 }; hud_value_feed(&v, &f); }
+    hud_value_look(&v, 1, 9200, &t); assert(!t.digits[0] && hud_value_missing(&v));
+    hud_value_look(&v, 0, 9300, &t); assert(hud_value_missing(&v));
+    hud_value_want(&v, VALUE_BOOST, 0); assert(!hud_value_missing(&v));
+    hud_value_want(&v, VALUE_OIL, 0); assert(hud_value_missing(&v));
+    feed(&v, VALUE_OIL, 90000, 9400); assert(!hud_value_missing(&v));
+    hud_value_want(&v, VALUE_OFF, 0); hud_value_look(&v, 1, 9400, &t); assert(!t.digits[0]);
+    /* the settings: off and metric in a file from before; bad values ignored */
+    hud_settings_default(&s);
+    assert(s.hud_value == 0 && s.units == 0);
+    hud_settings_parse(&s, "sport_bar=1\ncam_dist=800\n", 25);
+    assert(s.hud_value == 0 && s.units == 0 && s.cam_dist == 800);
+    s.hud_value = VALUE_TRANS; s.units = 1;
+    n = hud_settings_format(&s, buf, sizeof buf);
+    hud_settings_default(&r);
+    assert(hud_settings_parse(&r, buf, (size_t)n) == 12 && !memcmp(&r, &s, sizeof r));
+    hud_settings_parse(&r, "hud_value=7\nunits=2\n", 20);
+    assert(r.hud_value == VALUE_TRANS && r.units == 1);
+}
 static void test_app(void) {
     char dir[] = "/tmp/hudappXXXXXX", buf[1024], path[300], st[128];
     const char *argv[HUD_APP_MAX_ARGS];
@@ -688,6 +771,57 @@ static void test_app(void) {
         assert(b.cam_dist == 800);
         hud_app_cam_dist_label(&b, label, sizeof label);
         assert(!strcmp(label, "Warning from 800 m before the camera"));
+    }
+    /* The HUD value page (inside Sport Bar: the value is shown only with the bar, owner 2026-12-24) and the Units page. */
+    {
+        static const char *const names[VALUE_KINDS] = { "nothing", "Boost", "AFR", "Intake air", "Coolant", "Oil", "Trans temperature" };
+        hud_settings b;
+        char label[64], want[64];
+        hud_app_defaults(&b);
+        assert(b.hud_value == VALUE_OFF && b.units == 0);
+        for (i = 0; i < VALUE_KINDS; i++) {
+            hud_app_set_value(&b, i);
+            hud_app_value_label(&b, 0, label, sizeof label);
+            if (i) snprintf(want, sizeof want, "On: %s, revs +0.04 s", names[i]);   /* the owner: say the delay where it is turned on */
+            else snprintf(want, sizeof want, "Off. When on, revs up to 0.04 s later");
+            assert(strlen(label) <= 40);   /* the page cuts longer lines */
+            assert(b.hud_value == i && !strcmp(label, want) && strlen(label) <= 40);
+        }
+        hud_app_value_label(&b, 1, label, sizeof label);
+        assert(!strcmp(label, "Not on this car: Trans temperature"));
+        hud_app_set_value(&b, VALUE_KINDS); hud_app_set_value(&b, -1);
+        assert(b.hud_value == VALUE_TRANS);
+        hud_app_toggle(&b, HUD_APP_SPORT_BAR);
+        hud_app_set_value(&b, VALUE_BOOST);                    /* greyed out with its parent */
+        assert(b.hud_value == VALUE_TRANS && hud_app_wants_worker(&b));
+        hud_app_status(&b, 1, NULL, 0, st, sizeof st);
+        assert(!strcmp(st, "Running: camera warning only"));
+        hud_app_toggle(&b, HUD_APP_CAMERAS);
+        assert(!hud_app_wants_worker(&b));                     /* the value alone starts nothing */
+        hud_app_toggle(&b, HUD_APP_SPORT_BAR);
+        hud_app_status(&b, 1, NULL, 0, st, sizeof st);
+        assert(!strcmp(st, "Running: bar and value"));
+        hud_app_toggle(&b, HUD_APP_CAMERAS);
+        hud_app_status(&b, 1, NULL, 0, st, sizeof st);
+        assert(!strcmp(st, "Running: bar, value, camera warning"));
+        hud_app_toggle(&b, HUD_APP_ALWAYS);
+        hud_app_status(&b, 1, NULL, 0, st, sizeof st);
+        assert(!strcmp(st, "Sport and Sport+: bar, value, camera"));
+        hud_app_toggle(&b, HUD_APP_CAMERAS);
+        hud_app_status(&b, 1, NULL, 0, st, sizeof st);
+        assert(!strcmp(st, "Sport and Sport+: bar, value"));
+        hud_app_units_label(&b, label, sizeof label);
+        assert(!strcmp(label, "Units: Metric (bar, C, m)"));
+        hud_app_set_units(&b, 1); hud_app_set_units(&b, 2); hud_app_set_units(&b, -1);
+        hud_app_units_label(&b, label, sizeof label);
+        assert(b.units == 1 && !strcmp(label, "Units: Imperial (psi, F, ft)"));
+        for (i = 0; i < 3; i++) {
+            static const char *const ft[3] = { "1,000", "1,600", "2,600" };
+            hud_app_set_cam_dist(&b, i);
+            hud_app_cam_dist_label(&b, label, sizeof label);
+            snprintf(want, sizeof want, "Warning from %s ft before the camera", ft[i]);
+            assert(!strcmp(label, want) && strlen(label) <= 40);
+        }
     }
     /* The App information page: the release from the build, the camera list's country, size and date from cameras.txt */
     {
@@ -1558,6 +1692,7 @@ static void term_take(const hud_batch *b, unsigned from) {
         const uint8_t *p = hud_call_bytes(&b->call[i]);
         int k = p[1], n = b->call[i].len;
         assert(hud_call_valid(&b->call[i]) && p[0] == 0 && k < 64);
+        assert(b->call[i].fkt != 0x204 || k != 23 || p[2]);   /* 23 is the factory nav container: shown, as ever, but never hidden */
         if (b->call[i].fkt == 0x204) g_surf[k].shown = p[2];
         else if (b->call[i].fkt == 0x220) g_surf[k].have = 0;
         else {
@@ -1754,43 +1889,57 @@ static void test_band_slow_link(void) {
         }
     assert(n[0][0] > 200 && n[0][1] > n[0][0] && n[0][2] > n[0][1]);
 }
+static hud_band_side side_cam(int limit, int dist, int orange) {
+    hud_band_side s;
+    memset(&s, 0, sizeof s);
+    s.limit = limit; s.dist_m = dist; s.show_m = 500; s.orange = orange;
+    return s;
+}
+static hud_band_side side_value(const char *digits, const char *name, const char *unit) {
+    hud_band_side s;
+    memset(&s, 0, sizeof s);
+    s.show_m = 500;
+    strcpy(s.value.digits, digits); strcpy(s.value.name, name); strcpy(s.value.unit, unit);
+    return s;
+}
 /* The camera warning: comes up whole, shrinks its bar, goes; alone and with the band, which it never disturbs. */
-static void test_band_cam(void) {
+static void test_band_area(void) {
     static uint32_t want[250 * 116], got[250 * 116], none[250 * 116];
     static hud_band d;
     static hud_batch b;
     hud_band_zones z;
     hud_band_values v = { 3000, 3 };
+    hud_band_side s, nothing = side_cam(0, 0, 0);
     uint32_t now = 5000;
     unsigned i;
     int r, n, with, seen, reds = 0;
     hud_band_zones_default(&z);
     for (with = 0; with < 2; with++) {
         memset(g_surf, 0, sizeof g_surf);
-        g_surf[25].shown = g_surf[24].shown = 1;                            /* left behind by a worker that died */
+        g_surf[25].shown = g_surf[24].shown = g_surf[23].shown = 1;         /* left behind by a worker that died */
         hud_band_init(&d);
         hud_batch_init(&b);
-        assert(hud_band_cam(&b, &d, &z, 0, 0, 500, 0, now += 500) == 2);    /* so it hides them first, and only once */
+        assert(hud_band_area(&b, &d, &z, &nothing, now += 500) == 2);       /* so it hides them first, and only once */
         term_take(&b, 0);
         assert(!g_surf[25].shown && !g_surf[24].shown);
         hud_batch_init(&b);
-        assert(hud_band_cam(&b, &d, &z, 0, 0, 500, 0, now += 500) == 0);
+        assert(hud_band_area(&b, &d, &z, &nothing, now += 500) == 0);
         while (with && !d.have) { hud_batch_init(&b); assert(hud_band_frame(&b, &d, &z, &v, now += 500) >= 0); term_take(&b, 0); }
         memset(none, 0, sizeof none);
         if (with) hud_band_compose(&z, &v, none);
         for (r = 500, seen = 0; r >= -50; r -= 10) {                        /* 50, then another camera with 130 at once, orange */
-            int limit = r > 200 ? 50 : 130, orange = r <= 200;
+            s = side_cam(r > 200 ? 50 : 130, r, r <= 200);
             memcpy(want, none, sizeof want);
-            hud_band_compose_cam(&z, limit, r, 500, orange, want);
+            hud_band_compose_area(&z, &s, want);
             for (n = 0; n < 12; n++) {
                 hud_batch_init(&b);
-                assert(hud_band_cam(&b, &d, &z, limit, r, 500, orange, now += 200) >= 0);
+                assert(hud_band_area(&b, &d, &z, &s, now += 200) >= 0);
                 term_take(&b, 0);
                 term_picture(got);                                          /* after every batch: all of it or nothing */
-                if (d.cam_step != 2) assert(same_picture(got, none));
+                if (d.area != 2) assert(same_picture(got, none));
                 else assert(same_picture(got, want)), seen++;
                 for (i = 0; i < b.n; i++) assert(b.call[i].len <= HUD_BAND_PIECE);
-                if (d.cam_step == 2) { hud_batch_init(&b); assert(hud_band_cam(&b, &d, &z, limit, r, 500, orange, now += 200) == 0); break; }
+                if (d.area == 2) { hud_batch_init(&b); assert(hud_band_area(&b, &d, &z, &s, now += 200) == 0); break; }
             }
             assert(n < 12);
         }
@@ -1799,22 +1948,26 @@ static void test_band_cam(void) {
             hud_batch_init(&b); assert(!hud_band_clear(&b, &d)); term_take(&b, 0);
             term_picture(got);
             memset(want, 0, sizeof want);
-            hud_band_compose_cam(&z, 130, -50, 500, 1, want);
+            s = side_cam(130, -50, 1);
+            hud_band_compose_area(&z, &s, want);
             assert(same_picture(got, want));
         }
         hud_band_forget(&d);                                                /* an error: hidden, then whole again */
-        for (n = 0; d.cam_step != 2; n++) {
-            hud_batch_init(&b); assert(hud_band_cam(&b, &d, &z, 90, 300, 500, 0, now += 200) >= 0 && n < 12); term_take(&b, 0);
-            if (d.cam_step != 2) assert(!g_surf[25].shown && !g_surf[24].shown);
+        s = side_cam(90, 300, 0);
+        for (n = 0; d.area != 2; n++) {
+            hud_batch_init(&b); assert(hud_band_area(&b, &d, &z, &s, now += 200) >= 0 && n < 12); term_take(&b, 0);
+            if (d.area != 2) assert(!g_surf[25].shown && !g_surf[24].shown);
         }
         hud_batch_init(&b);
-        assert(hud_band_cam(&b, &d, &z, 0, 0, 500, 0, now += 10) == 2 && b.together == 2);   /* it goes at once */
-        hud_batch_init(&b); assert(!hud_band_cam_clear(&b, &d) && b.n == 4); term_take(&b, 0);
+        assert(hud_band_area(&b, &d, &z, &nothing, now += 10) == 2 && b.together == 2);   /* it goes at once */
+        term_take(&b, 0);
+        hud_batch_init(&b); assert(!hud_band_area_clear(&b, &d)); term_take(&b, 0);
         assert(!g_surf[24].have && !g_surf[25].have && !g_surf[24].shown && !g_surf[25].shown);
     }
     /* the owner's red camera, its place, and nothing of it over the gear or the scale */
     memset(want, 0, sizeof want);
-    hud_band_compose_cam(&z, 50, 500, 500, 0, want);
+    s = side_cam(50, 500, 0);
+    hud_band_compose_area(&z, &s, want);
     for (i = 0; i < 250 * 116; i++) {
         if (want[i] & 0xFFFFFF) assert((int)(i % 250) >= HUD_BAND_FREE_X && (int)(i / 250) >= HUD_BAND_FREE_Y);
         reds += is_red(want[i]);
@@ -1823,12 +1976,147 @@ static void test_band_cam(void) {
         static const int limits[4] = { 50, 70, 90, 110 };
         int x, y, from = 250, to = 0;
         memset(got, 0, sizeof got);
-        hud_band_compose_cam(&z, limits[r], 500, 500, 0, got);
+        s = side_cam(limits[r], 500, 0);
+        hud_band_compose_area(&z, &s, got);
         for (y = 63; y < 65; y++) for (x = 163; x < 179; x++) assert(!(got[y * 250 + x] & 0xFFFFFF) || (got[y * 250 + x] & 0xFFFFFF) == 0xF4F4F4);
         for (y = 61; y < 71; y++) for (x = 161; x < 181; x++) if ((got[y * 250 + x] & 0xFF) > 200) { from = x < from ? x : from; to = x > to ? x : to; }
         assert(from >= 164 && to <= 177 && abs(from + to + 1 - 2 * 171) <= 1);   /* in the middle of the ring */
     }
     assert(reds > 350 && is_red(want[56 * 250 + 118]) && is_red(want[54 * 250 + 170]) && (want[83 * 250 + 183] & 0xFFFFFF) == 0xF4F4F4);
+}
+/* The value and the camera share the area. After every single call the HUD shows one whole picture of the allowed ones. */
+static uint32_t g_ok[8][250 * 116];
+static int g_nok;
+static void allow(const hud_band_zones *z, const hud_band_side *s, const uint32_t *under) {
+    assert(g_nok < 8);
+    memcpy(g_ok[g_nok], under, sizeof g_ok[0]);
+    if (s) hud_band_compose_area(z, s, g_ok[g_nok]);
+    g_nok++;
+}
+static void allow_cam(const hud_band_zones *z, hud_band_side s, const uint32_t *under) {
+    int i;
+    allow(z, &s, under);
+    allow(z, &s, under);   /* and without its bar, which comes one call later */
+    for (i = 82 * 250; i < 86 * 250; i++) if (i % 250 >= 116) g_ok[g_nok - 1][i] = under[i];
+}
+static int area_go(hud_band *d, const hud_band_zones *z, const hud_band_side *s, uint32_t now) {
+    static uint32_t got[250 * 116];
+    static hud_batch b, one;
+    unsigned i;
+    int k, n;
+    hud_batch_init(&b);
+    n = hud_band_area(&b, d, z, s, now);
+    assert(n >= 0);
+    for (i = 0; i < b.n; i++) {
+        assert(b.call[i].len <= HUD_MAX_BITMAP);
+        hud_batch_init(&one); one.call[0] = b.call[i]; one.n = 1;
+        term_take(&one, 0);
+        term_picture(got);
+        for (k = 0; k < g_nok && !same_picture(got, g_ok[k]); k++) { }
+        assert(k < g_nok);
+    }
+    return n;
+}
+static int area_shows(const hud_band_zones *z, const hud_band_side *s, const uint32_t *under) {
+    static uint32_t got[250 * 116], want[250 * 116];
+    memcpy(want, under, sizeof want);
+    hud_band_compose_area(z, s, want);
+    term_picture(got);
+    return same_picture(got, want);
+}
+static void test_band_value(void) {
+    static const char *const text[][3] = { { "-0.6", "BOOST", "BAR" }, { "22", "BOOST", "PSI" }, { "14.7", "AFR", "" }, { "266", "COOLANT", "*F" }, { "104", "TRANS", "*C" }, { "-13", "INTAKE", "*F" }, { "90", "OIL", "*C" } };
+    static uint32_t none[250 * 116], px[250 * 116];
+    static hud_band d;
+    static hud_batch b;
+    hud_band_zones z;
+    hud_band_values v = { 3000, 3 };
+    hud_band_side a = side_value("1.4", "BOOST", "BAR"), a2 = side_value("-0.6", "BOOST", "BAR"), o = side_value("104", "OIL", "*C"), c = side_cam(50, 500, 0), c2 = side_cam(90, 300, 0), nothing = side_cam(0, 0, 0);
+    uint32_t now = 5000;
+    int with, k, n, i;
+    unsigned m;
+    hud_band_zones_default(&z);
+    c.value = c2.value = a.value;
+    for (k = 0; k < (int)(sizeof text / sizeof *text); k++) {   /* inside its place, and the digits clear of the name */
+        hud_band_side s = side_value(text[k][0], text[k][1], text[k][2]);
+        int lit = 0;
+        memset(px, 0, sizeof px);
+        hud_band_compose_area(&z, &s, px);
+        for (i = 0; i < 250 * 116; i++) if (px[i] & 0xFFFFFF) {
+            assert(i % 250 >= 116 && i % 250 < 234 && i / 250 >= 60 && i / 250 < 78 && (i % 250 < 164 || i % 250 >= 170));
+            lit += i % 250 < 164;
+        }
+        assert(lit > 150);
+    }
+    for (with = 0; with < 2; with++) for (k = 1; k <= 24; k++) {   /* every change, broken off after k batches by the next one */
+        memset(g_surf, 0, sizeof g_surf);
+        hud_band_init(&d);
+        while (with && !d.have) { hud_batch_init(&b); assert(hud_band_frame(&b, &d, &z, &v, now += 500) >= 0); term_take(&b, 0); }
+        memset(none, 0, sizeof none);
+        if (with) hud_band_compose(&z, &v, none);
+        g_nok = 0;
+        allow(&z, NULL, none); allow(&z, &a, none);
+        for (n = 0; n < 6; n++) area_go(&d, &z, &a, now += 300);
+        assert(area_shows(&z, &a, none) && !hud_band_area_moves(&d, &a) && area_go(&d, &z, &a, now += 300) == 0);
+        allow(&z, &a2, none);
+        assert(!hud_band_area_moves(&d, &a2));
+        hud_batch_init(&b);                                     /* the digits alone: one small call */
+        d.hold = 1; assert(hud_band_area(&b, &d, &z, &a2, now += 300) == 0); d.hold = 0;
+        assert(hud_band_area(&b, &d, &z, &a2, now += 300) == 1 && b.call[0].len <= 850);
+        term_take(&b, 0);
+        assert(area_shows(&z, &a2, none));
+        area_go(&d, &z, &a, now += 300);
+        allow_cam(&z, c, none);
+        for (n = 0; n < k; n++) area_go(&d, &z, &c, now += 200);                 /* a camera, gone after k batches */
+        if (k > 12) assert(area_shows(&z, &c, none));
+        for (n = 0; n < 6; n++) area_go(&d, &z, &a, now += 200);
+        assert(area_shows(&z, &a, none));
+        for (n = 0; n < 12; n++) area_go(&d, &z, &c, now += 200);
+        for (n = 0; n < k; n++) area_go(&d, &z, &a, now += 200);                 /* back after k batches */
+        allow_cam(&z, c2, none);
+        for (n = 0; n < 20; n++) area_go(&d, &z, &c2, now += 200);               /* another one */
+        assert(area_shows(&z, &c2, none));
+        g_nok = 0; allow(&z, NULL, none); allow(&z, &a, none); allow(&z, &o, none); allow_cam(&z, c2, none);
+        for (n = 0; n < k % 9; n++) area_go(&d, &z, &a, now += 200);
+        for (n = 0; n < 8; n++) area_go(&d, &z, &o, now += 200);                 /* another value in the menu */
+        assert(area_shows(&z, &o, none));
+        for (n = 0; n < k; n++) area_go(&d, &z, &c2, now += 200);
+        hud_band_forget(&d);                                                     /* an error at any moment */
+        if (with) while (!d.have) { hud_batch_init(&b); assert(hud_band_frame(&b, &d, &z, &v, now += 500) >= 0); term_take(&b, 0); }
+        for (n = 0; n < 9; n++) area_go(&d, &z, &o, now += 200);
+        assert(area_shows(&z, &o, none));
+        for (n = 0; n < 3; n++) area_go(&d, &z, &nothing, now += 200);           /* the engine stops */
+        assert(area_shows(&z, &nothing, none) && !g_surf[24].shown && !g_surf[25].shown);
+    }
+    for (n = 0; n < 6; n++) area_go(&d, &z, &o, now += 200);   /* it belongs to the bar: both go in one batch, and it is never there without the bar */
+    hud_batch_init(&b); assert(!hud_band_clear(&b, &d)); term_take(&b, 0);
+    assert(d.area == 0 && !g_surf[24].shown && !g_surf[25].shown && b.call[0].fkt == 0xC05 && b.call[0].len <= 200);   /* the first call, small, takes digits and name away together */
+    /* a slow load: the number stands still, but not for long */
+    memset(none, 0, sizeof none);
+    memset(g_surf, 0, sizeof g_surf); hud_band_init(&d);
+    g_nok = 0; allow(&z, NULL, none); allow(&z, &a, none); allow_cam(&z, c, none);
+    for (n = 0; n < 6; n++) area_go(&d, &z, &a, now += 300);
+    area_go(&d, &z, &c, now += 300); area_go(&d, &z, &c, now += 300);
+    assert(area_shows(&z, &a, none));
+    area_go(&d, &z, &c, now += 1600);
+    assert(area_shows(&z, &nothing, none));
+    for (n = 0; n < 12; n++) area_go(&d, &z, &c, now += 300);
+    assert(area_shows(&z, &c, none));
+    /* what goes first */
+    d.step = 4; d.gear = 3; d.lit = 0;
+    v.rpm = 3000; v.gear = 3; assert(!hud_band_event(&d, &z, &v));
+    v.gear = 4; assert(hud_band_event(&d, &z, &v));
+    v.gear = 3; v.rpm = z.shift; assert(hud_band_event(&d, &z, &v));
+    /* the prices */
+    for (n = 0, k = -16; k <= 266; k++) {
+        hud_band_side s = side_value("", "COOLANT", "*F");
+        snprintf(s.value.digits, sizeof s.value.digits, "%d", k);
+        hud_band_init(&d); d.area = 0;
+        hud_batch_init(&b); assert(hud_band_area(&b, &d, &z, &s, now += 1000) > 0);
+        for (m = 0; m < b.n; m++) if ((int)b.call[m].len > n) n = b.call[m].len;
+    }
+    printf("value: digits with the longest name at most %d bytes\n", n);
+    assert(n <= HUD_MAX_BITMAP);
 }
 /* What is sent, played into the stand-in terminal: the HUD always shows one whole picture. */
 static void test_band(void) {
@@ -1997,7 +2285,8 @@ int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0);   /* what was printed is there also when an assert stops us */
     test_band_look();
     test_band();
-    test_band_cam();
+    test_band_area();
+    test_band_value();
     test_band_small();
     test_band_slow_link();
     test_sender_depth();
@@ -2009,6 +2298,7 @@ int main(void) {
     test_frames();
     test_scene();
     test_sender();
+    test_value();
     test_app();
     test_gear();
     test_cds();

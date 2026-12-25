@@ -7,9 +7,20 @@ a release.
 
 ## Unreleased
 
+**HUD value**
+- One live value to the right of the gear: boost, AFR, intake air, coolant, oil or transmission temperature. Choose it under **Sport Bar → HUD value**; it is off by default, and off costs nothing.
+- **Units**: metric (bar, °C, m) or imperial (psi, °F, ft).
+- The speed-camera warning takes the value's place while it shows.
+- With a value on, the revs can trail the engine by up to 0.04 s more (replay of real drives).
+
+**Known limits of the HUD value**
+- Driven on the reference car with boost: it followed a pull up to 1.0 bar. No value has been compared with another gauge yet.
+- The first value can take 10-15 s to appear after the first shift into D.
+
 **Sport Bar**
 - Smaller pictures with the same look: the band trails the engine by about 0.2 s instead of 0.3 s (replay of real drives), with about a
   third less data on the MOST bus on a normal drive.
+- No cream corner beside the gear after a gear change.
 
 ## 0.0.3 (2026-12-23)
 

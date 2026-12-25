@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "hud_app.h"
+#include "drive_frame.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,7 +77,31 @@ void hud_app_set_cam_dist(hud_settings *s, int i)
 
 void hud_app_cam_dist_label(const hud_settings *s, char *out, size_t cap)
 {
-    snprintf(out, cap, "Warning from %d m before the camera", s->cam_dist);
+    int ft = (s->cam_dist * 3281 / 1000 + 50) / 100 * 100;
+    if (s->units) snprintf(out, cap, "Warning from %d,%03d ft before the camera", ft / 1000, ft % 1000);
+    else snprintf(out, cap, "Warning from %d m before the camera", s->cam_dist);
+}
+
+void hud_app_set_value(hud_settings *s, int kind)
+{
+    if (s->sport_bar && kind >= 0 && kind < VALUE_KINDS) s->hud_value = kind;
+}
+
+void hud_app_value_label(const hud_settings *s, int not_available, char *out, size_t cap)
+{
+    static const char *const k_name[VALUE_KINDS] = { "", "Boost", "AFR", "Intake air", "Coolant", "Oil", "Trans temperature" };
+    if (!s->hud_value) snprintf(out, cap, "Off. When on, revs up to 0.04 s later");
+    else snprintf(out, cap, not_available ? "Not on this car: %s" : "On: %s, revs +0.04 s", k_name[s->hud_value]);
+}
+
+void hud_app_set_units(hud_settings *s, int units)
+{
+    if (units == 0 || units == 1) s->units = units;
+}
+
+void hud_app_units_label(const hud_settings *s, char *out, size_t cap)
+{
+    snprintf(out, cap, "Units: %s", s->units ? "Imperial (psi, F, ft)" : "Metric (bar, C, m)");
 }
 
 int hud_app_wants_worker(const hud_settings *s) { return s->sport_bar || s->cameras; }
@@ -191,6 +216,8 @@ void hud_app_status(const hud_settings *s, int running, const char *conflict, in
     else if (!hud_app_wants_worker(s)) snprintf(out, cap, "Off");
     else if (!running) snprintf(out, cap, restarts ? "Stopped, retrying (%d)" : "Starting", restarts);
     else if (!s->sport_bar) snprintf(out, cap, "Running: camera warning only");
+    else if (s->hud_value) snprintf(out, cap, "%s", s->always ? (s->cameras ? "Running: bar, value, camera warning" : "Running: bar and value")
+                                                     : (s->cameras ? "Sport and Sport+: bar, value, camera" : "Sport and Sport+: bar, value"));
     else if (!s->always) snprintf(out, cap, s->cameras ? "Running: bar in Sport and Sport+, camera warning"
                                                        : "Running: bar in Sport and Sport+");
     else snprintf(out, cap, s->cameras ? "Running: bar and camera warning" : "Running: bar");

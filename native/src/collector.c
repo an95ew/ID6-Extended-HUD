@@ -1,15 +1,17 @@
 /* Read-only collector for ExtendedHUD: polls DME 0x12 for PID 01 0C (RPM) and 01 0D (speed), and with --gear the
  * gearbox (EGS 0x18, UDS 22 DA 2E),
  * over HSFZ TCP 6801 with automatic fallback to the MOST UDS tunnel, and streams struct drive_frame
- * packets over UDP to 127.0.0.1. Sends only OBD service 01 and UDS 22 (read); never writes to any ECU. */
+ * packets over UDP to 127.0.0.1. With --on-demand it reads only what the worker asks for (want_frame) and is silent otherwise. Sends only OBD service 01 and UDS 22 (read); never writes to any ECU. */
 #define _POSIX_C_SOURCE 200809L
 #include "gauge_core.h"
 #include "diagnostic_lease.h"
 #include "diag_link.h"
 #include "drive_frame.h"
+#include "engine_value.h"
 #include "most/dsi_client.h"
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <signal.h>
@@ -75,13 +77,78 @@ static int read_gear(struct diag_link *link, int *raw, int *last_logged) {
     return 0;
 }
 
+/* --on-demand: nothing until the worker says what it wants, so a sleeping car is not asked; revs when it says nothing for WANT_MS. An empty
+   frame tells the worker where to send that. A frame that does not get through is lost: the next one is newer. */
+enum { WANT_MS = 3000 };
+static void run_on_demand(struct diag_link *link, int sock, const struct sockaddr_in *dest, pid_t parent) {
+    struct ev_poll poll_;
+    struct sockaddr_in from;
+    socklen_t fromlen;
+    uint64_t want_at = bd_mono_ms(), hello_at = 0;
+    int was_up = 0, told = 0;
+    memset(&from, 0, sizeof from);
+    from.sin_family = AF_INET;
+    from.sin_addr = dest->sin_addr;
+    bind(sock, (struct sockaddr *)&from, sizeof from);   /* any port, reachable from this node only */
+    fcntl(sock, F_SETFL, fcntl(sock, F_GETFL) | O_NONBLOCK);
+    ev_init(&poll_);
+    while (diag_running && getppid() == parent && !diag_link_lost(link)) {
+        struct ev_request q;
+        struct want_frame w;
+        struct pollfd p;
+        uint64_t now, start = bd_mono_ms();
+        unsigned idle;
+        ssize_t got;
+        int up = 1;
+        while (fromlen = sizeof from, (got = recvfrom(sock, &w, sizeof w, 0, (struct sockaddr *)&from, &fromlen)) >= 0)
+            if (got == (ssize_t)sizeof w && w.magic == WANT_MAGIC &&   /* only from the worker this collector reports to */
+                from.sin_addr.s_addr == dest->sin_addr.s_addr && from.sin_port == dest->sin_port) {
+                ev_want(&poll_, w.revs, w.kind);
+                want_at = bd_mono_ms();
+                told = 1;
+            }
+        now = bd_mono_ms();
+        if (now - want_at >= WANT_MS) ev_want(&poll_, 1, VALUE_OFF);
+        if ((!told || now - want_at > 1000) && now - hello_at >= 500) {
+            struct drive_frame f = { now, -1, -1, -1, -1, DRIVE_SRC_OBD, 0 };
+            sendto(sock, &f, sizeof f, 0, (const struct sockaddr *)dest, sizeof *dest);
+            hello_at = now;
+        }
+        diag_link_tick(link);
+        if (ev_next(&poll_, now, &q) && (up = diag_link_up(link))) {
+            struct ev_result r;
+            unsigned char reply[16];
+            unsigned negative = 0;
+            int rc;
+            if (!was_up) fputs("[collector] on demand\n", stderr);
+            was_up = 1;
+            rc = diag_link_request(link, q.ecu, q.uds, q.n, q.prefix, q.pn, reply, sizeof reply, 250, &negative);
+            if (rc == -1) { diag_link_drop(link); rc = -3; }   /* over the gateway a silent unit ends like this: it counts as silent */
+            {
+                ev_answer(&poll_, &q, rc, negative, reply, &r);
+                if (r.rpm >= 0) {
+                    struct drive_frame f = { bd_mono_ms(), r.rpm, -1, -1, -1, DRIVE_SRC_OBD, 0 };
+                    sendto(sock, &f, sizeof f, 0, (const struct sockaddr *)dest, sizeof *dest);
+                }
+                if (r.have_value) sendto(sock, &r.value, sizeof r.value, 0, (const struct sockaddr *)dest, sizeof *dest);
+            }
+        }
+        diag_link_should_yield(link, bd_mono_ms());   /* also when idle: the gateway is free for others */
+        now = bd_mono_ms();
+        p.fd = sock; p.events = POLLIN; p.revents = 0;
+        idle = ev_idle_ms(&poll_, now);
+        if (idle + (now - start) < 20) idle = (unsigned)(20 - (now - start));   /* a fast gateway: at most 50 requests a second, as ever */
+        if (diag_running) poll(&p, 1, !up ? 70 : idle < 2 ? 2 : (int)idle);
+    }
+}
+
 int main(int argc, char **argv) {
     struct diag_link_cfg cfg = {0, 6801, DIAG_AUTO, DIAG_LOOP, "shiftdeck", 1};
     struct diag_link link;
     unsigned udp_port = DRIVE_PORT, cycles = 0, count = 0, gear_every = 2;
     pid_t parent = getppid();
     struct sockaddr_in dest;
-    int sock, i, lost, want_speed = 1, want_gear = 0, multi = 0, gear_logged = -3;
+    int sock, i, lost, want_speed = 1, want_gear = 0, multi = 0, on_demand = 0, gear_logged = -3;
     for (i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--host") && i + 1 < argc && !cfg.host) cfg.host = argv[++i];
         else if (!strcmp(argv[i], "--port") && i + 1 < argc) cfg.port = number(argv[++i], 1, 65535);
@@ -92,6 +159,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--gear-every") && i + 1 < argc) gear_every = number(argv[++i], 1, 20);
         else if (!strcmp(argv[i], "--no-speed")) want_speed = 0;
         else if (!strcmp(argv[i], "--multi-pid")) multi = 1;
+        else if (!strcmp(argv[i], "--on-demand")) on_demand = 1;
         else if (!strcmp(argv[i], "--transport") && i + 1 < argc && !strcmp(argv[i + 1], "auto")) ++i;
         else if (!strcmp(argv[i], "--transport") && i + 1 < argc && !strcmp(argv[i + 1], "hsfz")) { cfg.transport = DIAG_HSFZ; ++i; }
         else if (!strcmp(argv[i], "--transport") && i + 1 < argc && !strcmp(argv[i + 1], "most")) { cfg.transport = DIAG_MOST; ++i; }
@@ -107,6 +175,13 @@ int main(int argc, char **argv) {
     dest.sin_family = AF_INET;
     dest.sin_port = htons((uint16_t)udp_port);
     inet_pton(AF_INET, "127.0.0.1", &dest.sin_addr);
+    if (on_demand) {
+        run_on_demand(&link, sock, &dest, parent);
+        lost = diag_link_lost(&link);
+        diag_link_close(&link);
+        close(sock);
+        return lost ? 1 : 0;
+    }
     /* One request per cycle where we can: a MOST tunnel request answers in ~260 ms (car run 5), so every value is at
        most one rotation old. With --gear every gear_every-th cycle reads the gearbox, the others the DME. */
     while (diag_running && getppid() == parent && (!cycles || count < cycles) && !diag_link_lost(&link)) {

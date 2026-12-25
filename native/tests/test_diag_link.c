@@ -303,8 +303,10 @@ static void test_most_closed_is_minus1_lost(void)
     finish(&l);
 }
 
-static void test_egs_on_most_is_minus3(void)
+/* The gearbox is asked through the tunnel (car run 6 never sent it: this refused 0x18); any other unit is refused unsent. */
+static void test_only_dme_and_egs_on_most(void)
 {
+    static const uint8_t temp[] = {0x00,0x6e};
     static const unsigned char rq[] = {0x22,0xda,0x12}, prefix[] = {0x62,0xda,0x12};
     struct diag_link l;
     unsigned char reply[64];
@@ -312,10 +314,12 @@ static void test_egs_on_most_is_minus3(void)
     uint64_t t0;
     start(&l, "up", 0, 6801, DIAG_AUTO, DIAG_LOOP, 0);
     CHECK(diag_link_up(&l) == 1);
+    fake_dme_plain(0xda12, temp, sizeof temp);
+    CHECK(diag_link_request(&l, 0x18, rq, 3, prefix, 3, reply, sizeof reply, 500, &negative) == 5 && reply[4] == 0x6e);
     t0 = bd_mono_ms();
-    CHECK(diag_link_request(&l, 0x18, rq, 3, prefix, 3, reply, sizeof reply, 500, &negative) == -3);
+    CHECK(diag_link_request(&l, 0x29, rq, 3, prefix, 3, reply, sizeof reply, 500, &negative) == -3);
     CHECK(bd_mono_ms() - t0 < 100);
-    CHECK(fake_dme_count("22DA12") == 0);
+    CHECK(fake_dme_count("22DA12") == 1);
     CHECK(!diag_link_lost(&l));
     finish(&l);
 }
@@ -644,7 +648,7 @@ int main(void)
     RUN(test_most_slot_echo);
     RUN(test_most_timeout_is_minus3_and_kept);
     RUN(test_most_closed_is_minus1_lost);
-    RUN(test_egs_on_most_is_minus3);
+    RUN(test_only_dme_and_egs_on_most);
     RUN(test_most_wait_floor);
     RUN(test_failed_open_retries_after_30s);
     RUN(test_oneshot_failed_open_is_final);

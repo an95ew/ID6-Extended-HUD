@@ -222,7 +222,27 @@ STEPS = {
     "C7a": Step("camera warning at level 2: a scripted pass alone, then with the band, 30 s", "ours",
                 ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "2", "--cam-demo", "--most-inst", "2", "--trace", "pull", "--seconds", "30"],
                 30, "Video of the HUD, 30 s. Camera and sign whole, in the right place, gone at the end?"),
+    # The live value (story hud-values): level 1 as on the road, simulated revs and value, nothing read from the car.
+    "V1": Step("boost in bar beside the band, first time with the value, 10 s, logged", "ours",
+               ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "1", "--value-demo", "1", "--most-inst", "2", "--trace", "pull", "--log", "--seconds", "10"],
+               10, "Look at the HUD: number, name and unit whole, right of the gear, gone at the end?"),
+    "V2": Step("boost in bar, only after a clean V1, 30 s", "ours",
+               ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "1", "--value-demo", "1", "--most-inst", "2", "--trace", "pull", "--seconds", "30"],
+               30, "Slow-motion video (240 fps) of the HUD. Music, iDrive menu and factory speed as usual?"),
+    "V3": Step("boost in psi, 15 s", "ours",
+               ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "1", "--value-demo", "1", "--settings", "settings-psi.txt", "--most-inst", "2", "--trace", "pull", "--seconds", "15"],
+               15, "Look at the HUD: psi, whole numbers?"),
+    "V4": Step("coolant temperature, 15 s", "ours",
+               ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "1", "--value-demo", "4", "--most-inst", "2", "--trace", "pull", "--seconds", "15"],
+               15, "Look at the HUD: Coolant in degrees C?"),
+    "V5": Step("boost and a scripted camera pass: alone, then with the band, where the camera takes the value's place, 30 s", "ours",
+               ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "1", "--value-demo", "1", "--cam-demo", "--most-inst", "2", "--trace", "pull", "--seconds", "30"],
+               30, "Slow-motion video (240 fps) of the HUD: value and camera swap in one step, never both, never half?"),
+    "V6": Step("as V2 with a factory route running: the arrows must stay, 20 s", "ours",
+               ["--draw-parked", "--pipeline", "--in-flight", "16", "--scene", "band", "--smooth", "1", "--value-demo", "1", "--most-inst", "2", "--trace", "pull", "--seconds", "20"],
+               20, "Look at the HUD: factory arrow and street as before, during and after?"),
 }
+PSI_SETTINGS = b"units=1\nin_flight=16\n"   # V3: the demo has no menu to take the units from
 PICTURE_HANDLES = "38,24,25,39,40,44,45"
 SETTABLE = {
     "palette": re.compile(r"(default|\d{1,3}(,\d{1,3}){6})"),
@@ -613,7 +633,7 @@ def load_files(which, package=None):
         data = OURS.read_bytes()
         if not is_arm_elf(data):
             raise SystemExit(f"{OURS} is not an ARM ELF; run native/docker/qnx.sh build")
-        return {"hud-sportbar-qnx": data}
+        return {"hud-sportbar-qnx": data, "settings-psi.txt": PSI_SETTINGS}
     pkg = Path(package) if package else (Path(os.environ["HUD_GAUGES_ZIP"]) if os.environ.get("HUD_GAUGES_ZIP") else None)
     if pkg is None or not pkg.is_file():
         raise SystemExit("pass --package PATH or set HUD_GAUGES_ZIP to stage an external reference hud-gauges.zip")
