@@ -15,7 +15,7 @@ a release.
 
 **Known limits of the HUD value**
 - Driven on the reference car with boost: it followed a pull up to 1.0 bar. No value has been compared with another gauge yet.
-- The first value can take 10-15 s to appear after the first shift into D.
+- The first value takes about 6-8 s to appear after the first shift into D, once per start of the head unit.
 
 **Sport Bar**
 - Smaller pictures with the same look: the band trails the engine by about 0.2 s instead of 0.3 s (replay of real drives), with about a
