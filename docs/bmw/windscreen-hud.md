@@ -59,6 +59,9 @@ Break one of these and half-changed pictures flash up, some for only 0.04 s.
 
 A redraw takes up to about 40 ms. [emulated]
 
+With a factory route running (parked), the factory arrow and street stayed on the display while pictures were drawn on `24`/`25` (frame `23`) and `39`/`40`/`44`/`45` (frame `38`),
+and after those surfaces were hidden and cleared. Frame `23` itself was never hidden. [verified]
+
 ## Palette of the polygons
 
 Colour is a one-byte index, not RGB. It is a pen setting per surface and applies to what is added afterwards. [verified]

@@ -97,7 +97,9 @@ pictures, calls and bytes a second are the same, and the collector opened no con
 With a read every 100 ms (READ 100; the car answered in ~78 ms, 2026-12-24, parked): boost 180-240 ms fresher (hard drive 256 / 320 / 477 ms in bar), at most 3.4 KB/s on run 9's drive, hard drive unchanged. The revs are 5-45 ms later
 than without a value over both drives, both units and all three link speeds (3-46 ms with a read every 260 ms).
 Errors and timeouts 0 in all. Reads through the tunnel: ~4 a second for boost and AFR at 260 ms an answer, up to ~10 at 78 ms, 1 for temperatures, none without a value, with the bar hidden or the engine off (before: revs all the time).
-Emulated 6WB, 8 to 9 checked runs: 0 pictures with a flaw. Not yet measured on the car.
+Emulated 6WB, 8 to 9 checked runs: 0 pictures with a flaw.
+**On the vehicle** (run 15, 2026-12-25, parked, simulated pull and value, level 1): boost in bar 8.6 pictures/s, 5.5 KB/s, 9.2 % CPU, against 7.7/s, 4.7 KB/s, 6.9 % without the value (run 11). psi 5.2 KB/s, 8.7 %;
+coolant 5.4 KB/s, 9.2 %; with a factory route 5.6 KB/s, 9.0 %. Errors and timeouts 0. The delay and the engine reads together with the drawing are not yet measured on the car.
 
 The revs arrive ~10 times a second, so more than 10 pictures a second would be invented motion. While a call has waited over 120 ms the revs pause (`HUD_BAND_HOLD_MS`).
 
